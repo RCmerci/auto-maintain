@@ -1,0 +1,4 @@
+interface:
+  display_name: "Auto Maintain Mode"
+  short_description: "Run timed repo maintenance with stacked GitHub PRs"
+  default_prompt: "$auto-maintain-mode 5hours"
