@@ -1,0 +1,28 @@
+# Product evidence for bugfix and performance
+
+The leader plans the comparison before any edit. A green test log cannot demonstrate a visible improvement.
+
+## Capture on the VM
+
+1. Put the user action, fixture, expected outcome, capture format, and delivery route in each relevant brief. Use synthetic data and the product window only.
+2. Assign a persistent private directory outside the checkout, keyed by run ID and cycle number. Give each role a separate output folder. Keep the files until delivery is confirmed.
+3. Have the investigator or read-only baseline worker capture `before` on the confirmed parent SHA. A fresh verifier captures `after` on the [frozen candidate](candidate-tree.md). Match initial state, data, viewport, environment, and input. For different VMs, share approved copies and confirm comparable environments.
+4. Record both identifiers, the scenario, replay steps, and file locations. Inspect the actual captures. Recapture a changed side if its revision changes. Never reconstruct a missing failure with a mockup.
+
+| Change | Evidence for the reviewer |
+| --- | --- |
+| Visible defect | Matched screenshots, or real-time clips from the same trigger through the transient failure and correction |
+| CLI, API, or headless defect | Side-by-side terminal captures, actual responses, or persisted state with the same input |
+| Performance | Chart of repeated measurements on a common scale, units, sample counts, variation, absolute results, and relative change when defined |
+| Perceptible latency | Add real-time clips from input to usable result when practical. Record separately from benchmark samples. |
+
+## Deliver to GitHub
+
+- The verifier reruns the checks. The leader assembles the comparison under [evidence ownership](worker-protocol.md#evidence-ownership) and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.
+- For text comparisons, put the observed values directly under **Before / After** in the PR's verification section. A chart rendered from measured values can also be included inline. Keep source data in the cycle directory.
+- For media, identify an existing authorized artifact destination and its upload command before editing. Give the publisher the exact approved files, destination, visibility, and reviewer audience. No other worker uploads files.
+- The publisher uses the destination's existing uploader with a stable key such as `<run-id>/<cycle-num>/<tree-id>/before.png`. Reuse a matching upload after interruption. Never overwrite mismatched content or broaden access.
+- Before opening the PR, return the resulting durable URLs. Check that a reviewer with the intended access can open each image or play each clip and that the content matches the approved artifact. A VM path or a link requiring the publisher's personal session is insufficient.
+- Embed matching image URLs in the PR or link both videos with clear labels and a caption. Keep binaries out of the product branch. Inspect the published PR and report broken links to the leader.
+- If evidence is missing or required media cannot be stored and verified, preserve artifacts and defer the PR. Inline comparisons need no media host. Do not advance the stack. Report the exact gap.
+- The leader stores the comparison, artifact locations, URLs, and reproduction steps in the cycle's Logseq page. Include working links or the inline comparison in the final report.

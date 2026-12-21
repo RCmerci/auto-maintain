@@ -1,0 +1,32 @@
+---
+name: auto-maintain-simplify-mode
+description: Use in an assigned auto-maintain cycle to investigate, implement, or verify local simplifications that preserve observable behavior and ownership.
+---
+
+# Remove a concept a maintainer must track
+
+Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
+
+## Investigate
+
+- Trace one operation. Look for dead code, pass-through wrappers, premature abstractions, repeated logic or validation, derived state stored twice, and unnecessary generics or interfaces.
+- Check retired flags, configuration, fallbacks, compatibility code, obsolete APIs, comments, TODOs, and tests against current callers and requirements.
+- Trace indirect registrations, generated references, and runtime loading. Use `$blast-radius` to test uncertain deletion assumptions.
+
+## Implement
+
+- Pin outputs, errors, and effects before editing using the equivalence method from `refactoring.md`. Apply `$principle-subtract-before-you-add` and `$principle-laziness-protocol` to remove the smallest complete redundancy.
+- For API changes, use `$principle-migrate-callers-then-delete-legacy-apis`. Update callers and remove obsolete paths together. Return cross-module ownership changes to the leader.
+
+## Verify
+
+- Replay representative normal and error cases on both versions. Compare outputs and relevant side effects. Check indirect consumers and stale references.
+- Use `$principle-minimize-reader-load` to compare the branches, concepts, and mutable state required to explain the operation.
+
+## Evidence
+
+Name what a future contributor no longer needs to understand. Return the before/after path, evidence of safe removal, and equivalence results.
+
+## Skip when
+
+Skip line-count targets, renaming preferences, and edits that only move complexity. Report uncertain reachability or out-of-scope callers before deleting anything.

@@ -14,7 +14,7 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 
 1. Long-lived leader, short-lived workers.
 2. Evidence-driven maintenance. Demonstrate the problem and the improvement.
-3. One mode at a time.
+3. One mode and one independently reviewable logical change per cycle. Multiple workers may contribute to that same outcome.
 4. Prefer subtraction. Update callers and remove obsolete paths without compatibility layers.
 5. Know when to stop.
 6. Preserve product intent. Get approval before expanding scope or changing direction.
@@ -42,17 +42,19 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 - Check Herdr, VM skills, GitHub access, and Logseq first. Use the isolated checkout below, lock it for this run, and read project rules and relevant memory.
 - Assign a unique branch-safe run ID. Open the first cycle page before read-only discovery on the target branch. Record baseline checks. Never start another run on a locked checkout.
 - Treat pre-existing failures as candidates. Prioritize data loss, regressions, and broken workflows, then weigh impact, evidence, risk, and time.
-- When candidates run out, time-box one fresh question if available. Confirm all discovery workers have exited before selecting a mode.
-- Select one installed mode per improvement cycle. If a needed skill is missing, skip that candidate. Stop and report the gap when no applicable skill remains.
+- Confirm discovery workers have exited. Choose a mode from current evidence or an underexplored area. Stop and report missing prerequisites if none is available.
+- Use one installed mode per cycle. When no defect is known, give an `investigate` worker a bounded area to explore. Skip unavailable modes and report gaps.
 - Reassess after repeated low-yield cycles and stop when no worthwhile work remains.
-- Modes include `ui-ux`, `docs`, `state-machine`, `bugfix`, `feature`, `simplify`, `architecture`, `testing`, `performance`, `dependencies`, `dx`, and `reliability`.
+- Choose only from `docs`, `state-machine`, `bugfix`, `simplify`, `architecture`, `testing`, `performance`, `dependencies`, `dx`, and `reliability`.
 
 ## Maintenance cycle
 
-1. **Prepare.** Verify the stack tip and branch from it before edits. Record a recoverable checkpoint of HEAD, index, working changes, and relevant untracked files.
-2. **Execute.** Delegate one outcome per worker. Parallelize independent tasks, serialize overlapping writes, and assign an integration owner.
-3. **Verify.** Inspect the diff. Have a fresh VM worker test the integrated result against acceptance criteria and baseline failures.
-4. **Publish or recover.** Follow the stack protocol below. On failure or interruption, stop writers and isolate unverified edits. Halt if recovery cannot be verified.
+Use the [role and reporting protocol](references/worker-protocol.md) for every specialist brief. For `bugfix` and `performance`, also plan [product evidence](references/product-evidence.md) before dispatch.
+
+1. **Prepare.** Verify the stack tip. State one outcome and its acceptance criteria. Include only necessary caller, test, and documentation updates. Queue unrelated findings. If none qualifies, skip to Record and Release.
+2. **Execute.** Branch from the tip and checkpoint HEAD, index, working changes, and relevant untracked files. Assign an integration owner. Give fresh `implement` workers disjoint scopes or serialize writes.
+3. **Verify.** Stop writers and [freeze the candidate tree](references/candidate-tree.md). Review its entire diff against the parent for scope. A fresh read-only `verify` worker tests that snapshot. Any change invalidates the verdict.
+4. **Publish or recover.** Follow the stack protocol below. On any unaccepted change, stop writers and isolate the edits. Preserve user work. Halt if recovery cannot be verified.
 5. **Record.** Save the rationale, checkpoint location, changes, evidence, and outcome (`verified`, `no_change`, `rejected`, `deferred`, or `blocked`). Deduplicate backlog items.
 6. **Release.** Even on failure, release all cycle workers, confirm exits, and record cleanup.
 
@@ -61,22 +63,21 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 - Confirm the GitHub repo and publishing access. Use the default branch unless specified. Record its name and SHA as the initial tip.
 - Use a clean, isolated VM checkout. Never include unrelated commits or user edits. Give each changing cycle a branch named `auto-maintain/<run-id>/<cycle-num>`.
 - The first PR targets the original branch. Each subsequent PR targets the preceding PR's head branch and starts from its recorded head SHA.
-- Skip empty, rejected, deferred, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
-- After review, authorize one fresh VM publisher to commit only the verified diff, push its cycle branch, and open one ready-for-review PR. Never force-push, merge, or deploy.
-- Include the rationale, verification evidence, and parent PR link when applicable. Verify the GitHub base, head SHA, and diff before advancing the tip.
-- Before publication, record the base branch and SHA, intended head branch, and verified Git tree ID in Logseq. Save the resulting commit SHA, PR URL, and status.
+- Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
+- After acceptance, a fresh publisher commits exactly the verified tree on its recorded parent. Check both before pushing the cycle branch and opening one ready-for-review PR. Never force-push, merge, or deploy.
+- Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
+- Record the base branch and SHA, intended head branch, candidate ID, and verifier's tree ID in Logseq. Save the published tree ID, commit SHA, PR URL, and status.
 - On retry, inspect local commits, remote refs, and existing PRs for this branch pair. Reuse a matching PR or finish a partial publication without repeating completed steps.
 - If publication fails or the parent changes unexpectedly, preserve the work and pause new cycles until reconciled. Never duplicate a PR or silently change its base.
 
 ## Workers
 
 Use `$herdr-leader-mode` for all VM delegation, including integration, testing, and publication. Start fresh for every independent task.
-Extend each `$poteto-mode` kickoff with these constraints, overriding broader playbook permissions.
+Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a scope, acceptance criteria, and a hard stop time.
 
-- Discovery and baseline workers are read-only and need no specialist skill. For the selected mode, add `Use $auto-maintain-<mode>-mode from <absolute-vm-skill-path>/SKILL.md.`
-- Replace placeholders with verified VM paths and the selected mode. Specify allowed paths, acceptance checks, and an absolute stop time. Return evidence, risks, blockers, and unrelated findings.
-- Prohibit further delegation and destructive operations. Only the designated publisher may commit, push, or open a PR within the cycle scope. Prohibit all other external writes.
-- Forbid changes to governing skills, permissions, acceptance criteria, deadlines, or maintenance records.
+- General discovery and baseline checks are read-only and use no specialist. For a selected mode, send the role protocol and the specialist's verified absolute VM path.
+- Only a separate publisher may commit the verified changes, push the cycle branch, open its PR, and upload approved evidence to the authorized destination. Give it no specialist role.
+- In every brief explicitly prohibit further delegation, destructive actions, other external writes, and changes to governing skills, permissions, acceptance criteria, deadlines, or memory.
 
 ## Memory and recovery
 

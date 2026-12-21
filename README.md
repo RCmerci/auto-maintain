@@ -16,7 +16,8 @@ ln -s "$PWD/skills/auto-maintain-mode" "$skills_dir/"
 
 - The leader runs inside Herdr with `herdr`, `herdr-leader-mode`, `logseq-cli`, and `reflect`. The Logseq CLI needs access to the `Lambda RTC` graph.
 - A verified Herdr VM needs an isolated checkout, `poteto-mode` with its `worker.md`, and GitHub access to push cycle branches and open PRs.
-- This repository currently ships the leader only. Install the relevant `auto-maintain-<mode>-mode` skills on the VM separately. With no applicable specialist, the run stops after read-only discovery and reports the gap.
+- See the [10 specialist skills and pstack mappings](docs/worker-modes.md). The VM needs the selected specialist and the pstack skills it uses. With no applicable specialist, the run stops after read-only discovery and reports the gap.
+- For visual bug fixes and performance comparisons, see [product evidence](skills/auto-maintain-mode/references/product-evidence.md). Shared media needs an authorized upload destination accessible to reviewers.
 
 ## Run
 

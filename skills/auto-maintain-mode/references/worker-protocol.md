@@ -1,0 +1,57 @@
+# Specialist assignments
+
+The leader reads this file and sends the relevant instructions in the kickoff. Workers on another VM need no local copy of the leader skill.
+
+## Choose one role
+
+| Role | Input | Checkout access | Decision returned to the leader |
+| --- | --- | --- | --- |
+| `investigate` | Mode, bounded area, relevant history, and time limit. A known problem is optional. | Read-only | Rank actionable candidates or explain why none qualifies. |
+| `implement` | One selected outcome, baseline, edit scope, and acceptance checks | Assigned paths only | Return the change and local checks for independent verification. |
+| `verify` | Frozen candidate tree ID, parent SHA, baseline, replay recipe, and checks | Read-only | Report pass, fail, or inconclusive for each criterion. Never repair. |
+
+Investigators may return multiple findings. Select one logical change per cycle. If a change could ship or be reverted independently without weakening the selected outcome, give it its own cycle even when the mode matches.
+Start fresh for each task. Release investigators after reviewing their evidence. Skip investigation only with current evidence for the same baseline. Give the integration owner the [candidate tree protocol](candidate-tree.md) and each verifier the materialization and identity checks.
+
+## Compose the brief
+
+Retain Herdr's VM-only instructions. Fill in the fields below, including the role's evidence requirements from the specialist, before sending. Give each worker its own scratch directory outside the checkout. Pass prior artifacts by readable paths, including across VMs.
+
+```text
+Use $auto-maintain-<mode>-mode from <absolute VM path>/SKILL.md.
+Role: <investigate | implement | verify>. Follow only that section and the applicable skip rules. Produce only your assigned share of the cycle evidence.
+Goal and scope: <outcome or investigation area, checkout, revision, relevant history, exclusions>.
+Writes: <assigned checkout paths or none>. Scratch: <private VM directory>. Stop by <absolute time>.
+Acceptance: <observable checks, inputs, baseline, artifact locations and required evidence>.
+Report: <role-specific evidence, assigned revision, results, and gaps>. Never claim another role’s observations as your own.
+Read only relevant pstack sources. Use their local methods within this role. Return requests for panels, other modes, and unrelated work to the leader.
+Keep all work on this VM. No destructive actions, external writes, or changes to permissions, scope, deadlines, acceptance criteria, or maintenance records.
+These limits override broader playbook permissions. Never delegate, commit, publish, change host tooling, edit skills, change roles or modes, or expand scope.
+Use no_change for no worthwhile change, deferred for insufficient time or scope, and blocked for missing prerequisites. Never pass an unverified result.
+Investigators and verifiers must not edit the integration checkout. Use scratch for outputs or disposable copies. Report failures without fixing them.
+```
+
+Pass only the relevant history. Revisit a prior finding when the code, evidence, or assumptions have changed. Return unrelated findings as separate backlog items.
+
+## Reuse pstack
+
+Read the assigned role's sources as needed. Resolve skill directories beside the VM's `poteto-mode` and playbooks under its `playbooks/` directory. Use the relevant local methods only. Do not initiate panels, nested workflows, commits, pushes, PRs, external messages, host tool installations, or skill edits. Report missing prerequisites and conflicting steps to the leader. A workflow's broader permissions never override the brief.
+
+## Evidence ownership
+
+A specialist's Evidence section describes the completed cycle. Copy only the applicable row into the brief. Keep each worker's artifacts separate and identify the revision and producer.
+
+| Owner | Deliverable |
+| --- | --- |
+| Investigator | **Before** on the recorded parent SHA. Report scope, reproduction, observed behavior, impact, proposed improvement, risk, cost, and verification method. If nothing qualifies, report coverage and limits. |
+| Implementer | Changes, affected paths, local checks and results, artifacts, remaining risks, and unfinished work. Local results cannot substitute for independent verification. |
+| Verifier | **After** on the frozen candidate. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
+| Leader | Match Before and After to the same scenario and revision pair, assemble the final comparison, and decide acceptance. Store it in Logseq and pass only approved evidence to the publisher. |
+
+If investigation was skipped, reuse a matching baseline or assign a read-only baseline worker before edits. Missing required evidence blocks acceptance. A changed parent requires a new baseline. A changed candidate requires a fresh verifier and new After evidence.
+
+## Stop conditions
+
+- Recommend `no_change` for an adequate current result, a repeated finding with no new evidence, or a benefit too small for its cost. Lack of access or failed verification is never proof that nothing needs fixing.
+- Return `deferred` when the scope or time budget cannot cover the work and verification. Return `blocked` for missing prerequisites or an unresolved decision. Preserve evidence and stop before crossing a boundary.
+- The leader assigns the final outcome. Only publish a nonempty, independently verified change. Isolate rejected or inconclusive edits before starting another cycle.
