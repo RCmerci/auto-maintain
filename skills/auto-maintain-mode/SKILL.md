@@ -6,7 +6,7 @@ description: Lead a time-boxed repository maintenance run when the user requests
 # auto-maintain-mode
 
 Run `$auto-maintain-mode 5hours` in the target repo. Duration is the only required input.
-Lead the run in the current chat. Each cycle with verified changes contributes one GitHub PR to a single stack for that run.
+Lead the run in the local Codex chat. Use pi workers on a verified Herdr VM. Each cycle with verified changes contributes one GitHub PR to a single stack for that run.
 Confirm the target repo from the working directory. Start only on a maintenance request with a positive duration. Honor explicit limits on publication.
 Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report missing dependencies without substituting local workers.
 
@@ -37,13 +37,27 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 - Check time before dispatch and after waits. Bound waits by the nearest worker, wrap-up, or run deadline. Budget for execution, verification, publication, and recovery before wrap-up.
 - On user stop or expiry, halt dispatch and stop writers. Limit remaining work to safe cleanup, reflection, and reporting. Disclose overruns.
 
+## Worker skills
+
+At startup, the Codex leader pins the latest commit on the default branch of [RCmerci/auto-maintain](https://github.com/RCmerci/auto-maintain) for the run. Before the first dispatch to each VM, even for discovery, compare every `skills/auto-maintain-*-mode/` directory at that commit with the copy pi loads on that VM.
+
+If any specialist is missing or outdated, pull the pinned revision from GitHub into VM scratch. Preserve local edits outside pi's search path and install only the affected directories in pi's active skills directory (normally `~/.pi/agent/skills/`). If you cannot confirm that pi loads every specialist at the pinned version, report the gap and withhold dispatch to that VM.
+
+## Publication plan
+
+Before dispatch, confirm the GitHub repo and check four capabilities separately on the VM. Can pi read the target refs, commit with the required identity and signing setup, push a cycle branch, and open a PR? Use read-only checks and mark anything unconfirmed as unknown.
+
+By default, the VM publisher commits, pushes and opens the PR. If the VM can read and commit but lacks confirmed push or PR access, check whether the local Codex host can privately fetch the commit, push it and open a PR with its own GitHub login. This split requires explicit user authorization for the repo and run. Never transfer credentials or switch routes automatically.
+
+If a decision is needed, ask once with the missing capabilities, feasible routes and the option to retain verified work without publishing. Continue independent read-only discovery while waiting. Record the decision and its scope in Logseq and reuse it within that scope. If publication is blocked, preserve verified work and pause the stack.
+
 ## Discovery and mode selection
 
-- Check Herdr, VM skills, GitHub access, and Logseq first. Use the isolated checkout below, lock it for this run, and read project rules and relevant memory.
+- Check Herdr, [worker skills](#worker-skills), the publication plan, and Logseq first. Use the isolated checkout below, lock it for this run, and read project rules and relevant memory.
 - Assign a unique branch-safe run ID. Open the first cycle page before read-only discovery on the target branch. Record baseline checks. Never start another run on a locked checkout.
 - Treat pre-existing failures as candidates. Prioritize data loss, regressions, and broken workflows, then weigh impact, evidence, risk, and time.
 - Confirm discovery workers have exited. Choose a mode from current evidence or an underexplored area. Stop and report missing prerequisites if none is available.
-- Use one installed mode per cycle. When no defect is known, give an `investigate` worker a bounded area to explore. Skip unavailable modes and report gaps.
+- Use one mode per cycle. When no defect is known, give an `investigate` worker a bounded area to explore. Skip modes with missing pstack prerequisites and report gaps.
 - Reassess after repeated low-yield cycles and stop when no worthwhile work remains.
 - Choose only from `docs`, `state-machine`, `bugfix`, `simplify`, `architecture`, `testing`, `performance`, `dependencies`, `dx`, and `reliability`.
 
@@ -60,11 +74,11 @@ Use the [role and reporting protocol](references/worker-protocol.md) for every s
 
 ## GitHub PR stack
 
-- Confirm the GitHub repo and publishing access. Use the default branch unless specified. Record its name and SHA as the initial tip.
+- Use the default branch unless specified. Record its name and SHA as the initial tip.
 - Use a clean, isolated VM checkout. Never include unrelated commits or user edits. Give each changing cycle a branch named `auto-maintain/<run-id>/<cycle-num>`.
 - The first PR targets the original branch. Each subsequent PR targets the preceding PR's head branch and starts from its recorded head SHA.
 - Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
-- After acceptance, a fresh publisher commits exactly the verified tree on its recorded parent. Check both before pushing the cycle branch and opening one ready-for-review PR. Never force-push, merge, or deploy.
+- After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Follow the authorized publication plan for the push and one ready-for-review PR. Never force-push, merge, or deploy.
 - Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
 - Record the base branch and SHA, intended head branch, candidate ID, and verifier's tree ID in Logseq. Save the published tree ID, commit SHA, PR URL, and status.
 - On retry, inspect local commits, remote refs, and existing PRs for this branch pair. Reuse a matching PR or finish a partial publication without repeating completed steps.
@@ -76,7 +90,7 @@ Use `$herdr-leader-mode` for all VM delegation, including integration, testing, 
 Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a scope, acceptance criteria, and a hard stop time.
 
 - General discovery and baseline checks are read-only and use no specialist. For a selected mode, send the role protocol and the specialist's verified absolute VM path.
-- Only a separate publisher may commit the verified changes, push the cycle branch, open its PR, and upload approved evidence to the authorized destination. Give it no specialist role.
+- Only the separate VM publisher may commit or upload approved evidence to its authorized destination. Give it no specialist role. For split publication, explicitly prohibit VM pushes and PR creation. Only the local Codex leader may push that exact commit and open the PR under the recorded authorization.
 - In every brief explicitly prohibit further delegation, destructive actions, other external writes, and changes to governing skills, permissions, acceptance criteria, deadlines, or memory.
 
 ## Memory and recovery

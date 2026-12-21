@@ -73,4 +73,6 @@ test "$(git show -s --format=%P "$commit")" = "$parent"
 test "$(git rev-parse "$commit^{tree}")" = "$verified"
 ```
 
-Push only that exact commit ID to the assigned cycle branch. Read back the PR base and head from GitHub. Require the expected base branch and SHA, the exact pushed commit, and the same parent and tree checks on the remote head. Record the published IDs before advancing. On mismatch, preserve the evidence, halt the stack, and report the discrepancy. Never force-push to resolve it.
+For [explicitly authorized split publication](../SKILL.md#publication-plan), the VM publisher reports the commit ID and stops before pushing. The local Codex leader fetches the commit into a private bare repository. Match the fetched ID to the publisher's report, repeat the parent and tree checks above against the recorded pair, and compare the diff with the reviewed change. Never recreate the commit locally or transfer the private candidate pack to the host.
+
+On either route, recheck the remote base just before pushing. Push only the verified commit ID to the assigned cycle branch. Read back the PR base and head from GitHub. Require the expected base branch and SHA, the exact pushed commit, and the same parent and tree checks on the remote head. Record the published IDs before advancing. On mismatch, preserve the evidence, halt the stack, and report the discrepancy. Never force-push to resolve it.

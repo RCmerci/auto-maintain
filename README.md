@@ -15,8 +15,8 @@ ln -s "$PWD/skills/auto-maintain-mode" "$skills_dir/"
 ## Prerequisites
 
 - The leader runs inside Herdr with `herdr`, `herdr-leader-mode`, `logseq-cli`, and `reflect`. The Logseq CLI needs access to the `Lambda RTC` graph.
-- A verified Herdr VM needs an isolated checkout, `poteto-mode` with its `worker.md`, and GitHub access to push cycle branches and open PRs.
-- See the [10 specialist skills and pstack mappings](docs/worker-modes.md). The VM needs the selected specialist and the pstack skills it uses. With no applicable specialist, the run stops after read-only discovery and reports the gap.
+- A verified Herdr VM runs pi workers with an isolated checkout and `poteto-mode` including its `worker.md`. The VM publisher normally commits, pushes and opens PRs. If only the local Codex host has GitHub write access, [split publication](skills/auto-maintain-mode/SKILL.md#publication-plan) requires explicit user authorization. The VM still creates the commit.
+- Before discovery, Codex [checks and updates the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub on each worker VM. The VM still needs the [pstack skills used by the selected mode](docs/worker-modes.md).
 - For visual bug fixes and performance comparisons, see [product evidence](skills/auto-maintain-mode/references/product-evidence.md). Shared media needs an authorized upload destination accessible to reviewers.
 
 ## Run

@@ -16,6 +16,19 @@ The leader plans the comparison before any edit. A green test log cannot demonst
 | Performance | Chart of repeated measurements on a common scale, units, sample counts, variation, absolute results, and relative change when defined |
 | Perceptible latency | Add real-time clips from input to usable result when practical. Record separately from benchmark samples. |
 
+## Hand off a bug replay
+
+Include the following in the pi briefs. The investigator supplies the baseline, the implementer preserves it, and the verifier runs the same case against the frozen candidate.
+
+| What to pass | What the verifier needs |
+| --- | --- |
+| Input | The fixture or deterministic generator, settings and seed. Identify which cases came from the reference implementation and which were constructed by hand. |
+| Expected result | The contract or independent reference and how to obtain the expected values. Keep the expectation fixed across revisions. |
+| Observed result | Each revision's actual output or state, stored separately with the build identity and command that produced it. |
+| Verdict | The correctness assertion and the meaning of each exit status. Apply the same criterion to both revisions. It must fail on the parent for the diagnosed reason and pass on the candidate. |
+
+If a detector exits zero when it finds the bug, label it as reproduction evidence. Check the expected output separately. Failed setup or a missing or incomplete capture makes the replay inconclusive. For differential replays, check the complete result on identical inputs. Keep the full comparison in scratch and use a short excerpt in the PR.
+
 ## Deliver to GitHub
 
 - The verifier reruns the checks. The leader assembles the comparison under [evidence ownership](worker-protocol.md#evidence-ownership) and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.

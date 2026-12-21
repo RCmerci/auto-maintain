@@ -10,6 +10,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 ## Investigate
 
 - Map critical user behavior to assertions using `$principle-test-behavior-not-implementation`. Identify gaps, ineffective assertions, duplicate coverage, and implementation coupling.
+- Before injecting a fault for a suspected coverage gap, trace the input from its producer through conversions and guards to the public behavior. Identify the exact value or event that reaches the decision. A public contract requiring that case also suffices, even without a current caller.
+- If only a hand-built internal state reaches the branch, lower its priority and report the missing link. When a producer translates an error, test the form the consumer receives.
 - Inspect fixture and mock complexity, setup cost, order dependence, and flakes. Record the seed, order, clock, or shared resource that triggers a failure.
 
 ## Implement
@@ -25,7 +27,7 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
-Return the protected behavior, failure and success observations, reproducible inputs, and surviving coverage. Report any real product defect separately with the original expectation intact.
+Return the protected behavior, production trace or contract, failure and success observations, reproducible inputs, and surviving coverage. Report any real product defect separately with the original expectation intact.
 
 ## Skip when
 

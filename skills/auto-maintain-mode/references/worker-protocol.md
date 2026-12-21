@@ -15,10 +15,12 @@ Start fresh for each task. Release investigators after reviewing their evidence.
 
 ## Compose the brief
 
-Retain Herdr's VM-only instructions. Fill in the fields below, including the role's evidence requirements from the specialist, before sending. Give each worker its own scratch directory outside the checkout. Pass prior artifacts by readable paths, including across VMs.
+Retain Herdr's VM-only instructions. Resolve the specialist in pi's active skill directories on the VM (normally `~/.pi/agent/skills/`). Give each worker its own scratch directory outside the checkout. Pass prior artifacts by readable paths, including across VMs.
+
+Fill in the specialist's evidence requirements for the assigned role. For bug fixes, include the relevant [replay instructions](product-evidence.md#hand-off-a-bug-replay) directly in the brief.
 
 ```text
-Use $auto-maintain-<mode>-mode from <absolute VM path>/SKILL.md.
+Read <absolute VM path>/SKILL.md for auto-maintain-<mode>-mode.
 Role: <investigate | implement | verify>. Follow only that section and the applicable skip rules. Produce only your assigned share of the cycle evidence.
 Goal and scope: <outcome or investigation area, checkout, revision, relevant history, exclusions>.
 Writes: <assigned checkout paths or none>. Scratch: <private VM directory>. Stop by <absolute time>.
@@ -43,7 +45,7 @@ A specialist's Evidence section describes the completed cycle. Copy only the app
 
 | Owner | Deliverable |
 | --- | --- |
-| Investigator | **Before** on the recorded parent SHA. Report scope, reproduction, observed behavior, impact, proposed improvement, risk, cost, and verification method. If nothing qualifies, report coverage and limits. |
+| Investigator | **Before** on the recorded parent SHA. Report scope, reproduction, expected and observed behavior, impact, proposed improvement, risk, cost, and verification method. For a coverage gap, include the producer trace or public contract. If nothing qualifies, report coverage and limits. |
 | Implementer | Changes, affected paths, local checks and results, artifacts, remaining risks, and unfinished work. Local results cannot substitute for independent verification. |
 | Verifier | **After** on the frozen candidate. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
 | Leader | Match Before and After to the same scenario and revision pair, assemble the final comparison, and decide acceptance. Store it in Logseq and pass only approved evidence to the publisher. |
