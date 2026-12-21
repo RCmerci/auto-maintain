@@ -2,6 +2,19 @@
 
 Apply this protocol to every product defect repair and performance claim, regardless of mode. The leader selects the evidence below by observable impact and plans both sides before any edit. If the impact emerges during investigation, obtain the missing baseline first. A diagram, fault trace, or green test log alone cannot demonstrate a visible improvement.
 
+## Define the product invariants
+
+For imports, exports, serialization and data transfers, classify fields before editing. Establish the expected behavior from the consumer contract, an independent reader or direct source queries. Record why a field belongs to each class.
+
+| Class | Observable check |
+| --- | --- |
+| Transferred content | Compare the source to the first artifact and the destination. Include nonempty values and nested data. Two identical exports can share the same loss. |
+| Destination-owned state | Start with distinct source and destination identities. Check both after the operation, including existing destination data. |
+| References | Query the resolved destination entity. Include a missing target and a matching name with a different identity when relevant. Check that rejected operations leave no partial writes. |
+| Regenerable representation | Specify which fields can change and which semantic constraints remain. Require exact bytes or ordering wherever the contract promises them. |
+
+The verifier challenges assumptions shared by the implementation and the replay. Check that a plausible wrong result fails for the intended reason. If a previous assertion conflicts with a newly established product contract, retain the original failure and compare both sides independently. Document every allowed difference before accepting a revised replay. Never discard a failing case just to restore a green result.
+
 ## Capture on the VM
 
 1. Put the user action, fixture, expected outcome, capture format, and delivery route in each relevant brief. Use synthetic data and the product window only.

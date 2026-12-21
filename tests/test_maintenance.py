@@ -7,10 +7,7 @@ from pathlib import Path
 
 
 LEADER = Path(__file__).resolve().parents[1] / "skills/auto-maintain-mode"
-PROTOCOL = (LEADER / "references/candidate-tree.md").read_text()
-FREEZE, MATERIALIZE, VERIFY, PREPARE, CONFIRM = re.findall(
-    r"```sh\n(.*?)```", PROTOCOL, re.DOTALL
-)
+CANDIDATE = LEADER / "scripts/verify-candidate.sh"
 INSTALL = (LEADER / "scripts/prepare-worker-skills.sh").read_text()
 
 
@@ -45,14 +42,44 @@ class MaintenanceTest(unittest.TestCase):
 
     def freeze(self):
         scratch = self.root / "review"
-        scratch.mkdir()
         parent = self.git(self.repo, "rev-parse", "HEAD")
-        output = self.command(self.repo, "sh", script=FREEZE, parent=parent, scratch=str(scratch))
+        output = self.command(self.repo, CANDIDATE, "freeze", parent, scratch)
         ids = dict(re.findall(r"^(Candidate|Index) tree ([0-9a-f]+)$", output, re.MULTILINE))
         return dict(
             parent=parent, scratch=str(scratch), pack=str(scratch / "candidate.pack"),
             candidate=ids["Candidate"], frozen_index=ids["Index"],
         )
+
+    def candidate(self, repo, action, snapshot, expected=0, commit=None):
+        fields = {
+            "materialize": ["parent", "candidate", "pack"],
+            "check": ["parent", "candidate"],
+            "stage": ["parent", "candidate", "verified", "frozen_index"],
+            "confirm": ["parent", "verified", "commit"],
+        }
+        values = dict(snapshot, commit=commit)
+        return self.command(repo, CANDIDATE, action, *(values[k] for k in fields[action]),
+                            expected=expected)
+
+    def test_rejects_drift_and_preserves_previous_snapshot(self):
+        (self.repo / "file").write_text("before")
+        self.commit(self.repo)
+        (self.repo / "file").write_text("after")
+        snapshot = self.freeze()
+        self.command(self.repo, CANDIDATE, "freeze", snapshot["parent"],
+                     snapshot["scratch"], expected=1)
+        verifier = self.root / "fresh"
+        self.git(self.root, "clone", "--no-checkout", "-q", self.repo, verifier)
+        self.candidate(verifier, "materialize", snapshot)
+        (verifier / "extra").touch()
+        self.candidate(verifier, "check", snapshot, expected=1)
+        (verifier / "extra").unlink()
+        (verifier / "file").write_text("changed")
+        self.candidate(verifier, "check", snapshot, expected=1)
+        (self.repo / "file").write_text("late")
+        snapshot["verified"] = snapshot["candidate"]
+        self.candidate(self.repo, "stage", snapshot, expected=1)
+        self.assertEqual(self.git(self.repo, "write-tree"), snapshot["frozen_index"])
 
     def test_review_and_verification_see_hidden_changes(self):
         repo = self.repo
@@ -78,11 +105,11 @@ class MaintenanceTest(unittest.TestCase):
 
         verifier = self.root / "verifier"
         self.git(self.root, "clone", "--no-checkout", "-q", repo.as_uri(), verifier)
-        self.command(verifier, "sh", script=MATERIALIZE, **snapshot)
+        self.candidate(verifier, "materialize", snapshot)
         self.git(verifier, "submodule", "update", "--init")
-        self.command(verifier, "sh", script=VERIFY, **snapshot)
+        self.candidate(verifier, "check", snapshot)
         self.git(verifier / "dep", "checkout", "-q", old)
-        self.command(verifier, "sh", script=VERIFY, expected=1, **snapshot)
+        self.candidate(verifier, "check", snapshot, expected=1)
 
     def test_publisher_preserves_late_staging(self):
         repo = self.repo
@@ -94,14 +121,14 @@ class MaintenanceTest(unittest.TestCase):
         (repo / "notes").write_text("staged separately")
         self.git(repo, "add", "notes")
         (repo / "notes").write_text("unchanged")
-        error = self.command(repo, "sh", script=PREPARE, expected=1, **snapshot)
+        error = self.candidate(repo, "stage", snapshot, expected=1)
         self.assertIn("Index changed after freeze", error)
         self.assertEqual(self.git(repo, "show", ":notes"), "staged separately")
         self.git(repo, "restore", "--staged", "notes")
-        self.command(repo, "sh", script=PREPARE, **snapshot)
+        self.candidate(repo, "stage", snapshot)
         self.git(repo, "commit", "-qm", "Verified")
         commit = self.git(repo, "rev-parse", "HEAD")
-        self.command(repo, "sh", script=CONFIRM, commit=commit, **snapshot)
+        self.candidate(repo, "confirm", snapshot, commit=commit)
 
     def test_workers_keep_their_pin_across_updates_and_resume(self):
         def install(run, sha, expected=0):
