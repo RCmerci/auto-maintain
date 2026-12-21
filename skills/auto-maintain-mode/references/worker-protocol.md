@@ -15,12 +15,13 @@ Start fresh for each task. Release investigators after reviewing their evidence.
 
 ## Compose the brief
 
-Retain Herdr's VM-only instructions. Resolve the specialist in pi's active skill directories on the VM (normally `~/.pi/agent/skills/`). Give each worker its own scratch directory outside the checkout. Pass prior artifacts by readable paths, including across VMs.
+Retain Herdr's VM-only instructions. Use the [verified pi workspace](../SKILL.md#worker-skills) for this VM and run. Expand the path below to an absolute path containing the recorded SHA. Confirm the selected skill belongs to that snapshot. Give each worker separate scratch outside the checkout and workspace. Pass prior artifacts by readable paths, including across VMs.
 
-Fill in the specialist's evidence requirements for the assigned role. For bug fixes, include the relevant [replay instructions](product-evidence.md#hand-off-a-bug-replay) directly in the brief.
+Fill in the specialist's evidence requirements for the assigned role. In every mode, include the applicable [product evidence](product-evidence.md) instructions directly in the brief for a defect repair or performance claim. Include the [replay instructions](product-evidence.md#hand-off-a-bug-replay) for repairs. If investigation reveals a new impact, update the brief and obtain the matching baseline before implementation.
 
 ```text
-Read <absolute VM path>/SKILL.md for auto-maintain-<mode>-mode.
+Read <absolute pi workspace>/.pi/skills/auto-maintain-<mode>-mode/SKILL.md directly. Use only that copy. Report its path and stop if it is unavailable.
+Work in <absolute target checkout or verifier scratch>. Read the applicable project instructions there before starting.
 Role: <investigate | implement | verify>. Follow only that section and the applicable skip rules. Produce only your assigned share of the cycle evidence.
 Goal and scope: <outcome or investigation area, checkout, revision, relevant history, exclusions>.
 Writes: <assigned checkout paths or none>. Scratch: <private VM directory>. Stop by <absolute time>.
@@ -48,7 +49,7 @@ A specialist's Evidence section describes the completed cycle. Copy only the app
 | Investigator | **Before** on the recorded parent SHA. Report scope, reproduction, expected and observed behavior, impact, proposed improvement, risk, cost, and verification method. For a coverage gap, include the producer trace or public contract. If nothing qualifies, report coverage and limits. |
 | Implementer | Changes, affected paths, local checks and results, artifacts, remaining risks, and unfinished work. Local results cannot substitute for independent verification. |
 | Verifier | **After** on the frozen candidate. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
-| Leader | Match Before and After to the same scenario and revision pair, assemble the final comparison, and decide acceptance. Store it in Logseq and pass only approved evidence to the publisher. |
+| Leader | Match Before and After to the same scenario and revision pair. Check both specialist and product evidence before acceptance. Store the comparison in Logseq and pass only approved evidence to the publisher. |
 
 If investigation was skipped, reuse a matching baseline or assign a read-only baseline worker before edits. Missing required evidence blocks acceptance. A changed parent requires a new baseline. A changed candidate requires a fresh verifier and new After evidence.
 

@@ -17,7 +17,7 @@ The [leader](../skills/auto-maintain-mode/SKILL.md) selects a single mode by the
 | [dx](../skills/auto-maintain-dx-mode/SKILL.md) | Developers or agents face reproducible workflow friction | Encode Lessons in Structure, Correct | Clean setup, command output, failure diagnostic |
 | [reliability](../skills/auto-maintain-reliability-mode/SKILL.md) | Crashes, concurrency, or shutdown risk duplicate effects, lost state, or leaks | Make Operations Idempotent, Runtime forensics | Fault point, replay, durable state, effect counts |
 
-For `bugfix` and `performance`, use the [product evidence protocol](../skills/auto-maintain-mode/references/product-evidence.md) to plan captures before edits and review the integrated result.
+In any mode, apply the [product evidence protocol](../skills/auto-maintain-mode/references/product-evidence.md) to every product defect repair or performance claim in addition to the evidence above. Plan captures before edits.
 
 ## Assign a specialist
 
@@ -33,7 +33,7 @@ A hypothetical model violation needs a real replay before repair. When no violat
 
 ## Resolve overlaps
 
-- A canceled job appears as complete. Use `state-machine` to determine whether a late event can change a terminal state. Use `bugfix` for a confirmed defect. Use `reliability` if the question concerns duplicate effects after restart.
+- A canceled job appears as complete. Choose `state-machine` for an invalid transition, `reliability` for duplicate effects after restart, or `bugfix` for an incorrect status label. Each repair needs the same before/after capture of the visible symptom.
 - A setup command fails. Use `docs` for incorrect instructions, `dx` for a broken project command, or `dependencies` for a demonstrated package incompatibility.
 
 Keep necessary tests, documentation, and caller updates with the original change when in scope. Queue independent findings. No scenario requires running all the listed modes.

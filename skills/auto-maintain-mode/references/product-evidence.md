@@ -1,6 +1,6 @@
-# Product evidence for bugfix and performance
+# Product evidence across modes
 
-The leader plans the comparison before any edit. A green test log cannot demonstrate a visible improvement.
+Apply this protocol to every product defect repair and performance claim, regardless of mode. The leader selects the evidence below by observable impact and plans both sides before any edit. If the impact emerges during investigation, obtain the missing baseline first. A diagram, fault trace, or green test log alone cannot demonstrate a visible improvement.
 
 ## Capture on the VM
 

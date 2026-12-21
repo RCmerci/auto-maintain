@@ -5,10 +5,15 @@ description: Lead a time-boxed repository maintenance run when the user requests
 
 # auto-maintain-mode
 
-Run `$auto-maintain-mode 5hours` in the target repo. Duration is the only required input.
+Run `$auto-maintain-mode <duration> [repo-url]` only on a maintenance request with a positive duration. Honor explicit limits on publication.
 Lead the run in the local Codex chat. Use pi workers on a verified Herdr VM. Each cycle with verified changes contributes one GitHub PR to a single stack for that run.
-Confirm the target repo from the working directory. Start only on a maintenance request with a positive duration. Honor explicit limits on publication.
 Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report missing dependencies without substituting local workers.
+
+## Target repository
+
+- An explicit GitHub URL takes precedence, even outside a checkout. If omitted, read `git remote get-url --all origin` in the current checkout. Stop on an invalid or ambiguous target.
+- Resolve the host, repository ID and canonical owner/name through GitHub. Before dispatch, check the VM checkout's fetch URLs against that identity, allowing HTTPS and SSH for the same repo. On mismatch, leave the checkout untouched and select a clean checkout of the requested repo.
+- Specify the resolved repo in GitHub operations. On either publication route, check every URL from `git remote get-url --push --all "$remote"` on the publishing machine before pushing. Block publication if any target is unconfirmed or differs.
 
 ## Principles
 
@@ -39,9 +44,9 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 
 ## Worker skills
 
-At startup, the Codex leader pins the latest commit on the default branch of [RCmerci/auto-maintain](https://github.com/RCmerci/auto-maintain) for the run. Before the first dispatch to each VM, even for discovery, compare every `skills/auto-maintain-*-mode/` directory at that commit with the copy pi loads on that VM.
-
-If any specialist is missing or outdated, pull the pinned revision from GitHub into VM scratch. Preserve local edits outside pi's search path and install only the affected directories in pi's active skills directory (normally `~/.pi/agent/skills/`). If you cannot confirm that pi loads every specialist at the pinned version, report the gap and withhold dispatch to that VM.
+1. For a new run, resolve `git ls-remote https://github.com/RCmerci/auto-maintain.git HEAD` once. Record the full commit ID as `skills_sha` in Logseq before dispatch. On resume, use the recorded SHA even if the default branch moved.
+2. Before the first dispatch to each VM, including discovery, send the leader's [preparation script](scripts/prepare-worker-skills.sh) to the VM shell on stdin with `sh -s -- "$vm_run_dir" "$skills_sha"`. Use an absolute, private VM directory unique to this run outside the checkout. The script installs only the pinned specialists under `worker-skills/<sha>/.pi/skills/` and prints the pi workspace path. Leave global skills untouched.
+3. Start each Herdr pi pane in that workspace. Pass the target checkout and project rules separately. Before subsequent assignments, rerun the script to verify the snapshot. Use the [pinned brief](references/worker-protocol.md#compose-the-brief) for each specialist. If preparation or path verification fails, withhold dispatch on that VM. Preserve unexpected edits and rebuild in a fresh private directory at the same SHA.
 
 ## Publication plan
 
@@ -53,8 +58,8 @@ If a decision is needed, ask once with the missing capabilities, feasible routes
 
 ## Discovery and mode selection
 
-- Check Herdr, [worker skills](#worker-skills), the publication plan, and Logseq first. Use the isolated checkout below, lock it for this run, and read project rules and relevant memory.
-- Assign a unique branch-safe run ID. Open the first cycle page before read-only discovery on the target branch. Record baseline checks. Never start another run on a locked checkout.
+- Check Herdr, the publication plan, and Logseq. Assign a unique branch-safe run ID. Lock the isolated [target checkout](#target-repository) for this run and read project rules and relevant memory. Never start another run on a locked checkout.
+- Open the first cycle page and prepare [worker skills](#worker-skills) before read-only discovery on the target branch. Record baseline checks.
 - Treat pre-existing failures as candidates. Prioritize data loss, regressions, and broken workflows, then weigh impact, evidence, risk, and time.
 - Confirm discovery workers have exited. Choose a mode from current evidence or an underexplored area. Stop and report missing prerequisites if none is available.
 - Use one mode per cycle. When no defect is known, give an `investigate` worker a bounded area to explore. Skip modes with missing pstack prerequisites and report gaps.
@@ -63,7 +68,7 @@ If a decision is needed, ask once with the missing capabilities, feasible routes
 
 ## Maintenance cycle
 
-Use the [role and reporting protocol](references/worker-protocol.md) for every specialist brief. For `bugfix` and `performance`, also plan [product evidence](references/product-evidence.md) before dispatch.
+Use the [role and reporting protocol](references/worker-protocol.md) for every specialist brief. In any mode, plan [product evidence](references/product-evidence.md) for every product defect repair or performance claim. If discovery reveals a defect, capture the baseline before editing.
 
 1. **Prepare.** Verify the stack tip. State one outcome and its acceptance criteria. Include only necessary caller, test, and documentation updates. Queue unrelated findings. If none qualifies, skip to Record and Release.
 2. **Execute.** Branch from the tip and checkpoint HEAD, index, working changes, and relevant untracked files. Assign an integration owner. Give fresh `implement` workers disjoint scopes or serialize writes.
@@ -80,7 +85,7 @@ Use the [role and reporting protocol](references/worker-protocol.md) for every s
 - Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
 - After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Follow the authorized publication plan for the push and one ready-for-review PR. Never force-push, merge, or deploy.
 - Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
-- Record the base branch and SHA, intended head branch, candidate ID, and verifier's tree ID in Logseq. Save the published tree ID, commit SHA, PR URL, and status.
+- Record the base branch and SHA, intended head branch, candidate tree, frozen index tree, and verifier's tree ID in Logseq. Save the published tree ID, commit SHA, PR URL, and status.
 - On retry, inspect local commits, remote refs, and existing PRs for this branch pair. Reuse a matching PR or finish a partial publication without repeating completed steps.
 - If publication fails or the parent changes unexpectedly, preserve the work and pause new cycles until reconciled. Never duplicate a PR or silently change its base.
 
@@ -96,11 +101,12 @@ Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a sc
 ## Memory and recovery
 
 - Only the leader writes memory. Select `Lambda RTC` explicitly in every `$logseq-cli` operation.
+- Write all Logseq headings and prose in Chinese, including cycle notes, decisions, evidence summaries, backlog items, and the final reflection. Summarize worker reports in Chinese. Preserve proper names, page IDs, property keys, status codes, SHAs, code, commands, paths, links, and verbatim output.
 - Before selection, review recent cycles for this repo, open backlog items, relevant decisions, and module failures. Revalidate against current code. Expand history only as needed.
 - Create one page per cycle before dispatch, including discovery and no-change cycles. Use structured child blocks. Serialize allocation and creation across the graph.
 - Start at `[[maintain-cycle-0001]]` or increment the highest `maintain-cycle-<num>` suffix, padding to at least four digits. Verify ownership before writing.
-- Store run ID, repo, branch, checkout, HEAD, start, deadline, and baseline under `Context`. Track each worker's VM, pane, name, and task ID.
-- Resume the original page and deadline by run and cycle ID. Reconcile checkout, checkpoint, worker inventory, transcripts, and uncertain writes before retrying.
+- Store run ID, GitHub host and repo ID, repo name, branch, checkout, HEAD, start, deadline, baseline, `skills_sha`, and each VM's pi workspace in the cycle's context section. Track each worker's VM, pane, name, and task ID.
+- Resume the original page, deadline, target identity, and `skills_sha` by run and cycle ID. Reconcile checkout, checkpoint, worker inventory, transcripts, and uncertain writes before retrying. Stop if the recorded pin is missing or cannot be verified.
 - Pause dispatch when ownership or exit is uncertain. Never duplicate active work or stop unrelated agents.
 
 ## Finish and reflect
@@ -108,5 +114,5 @@ Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a sc
 - During planned wrap-up, verify the final checkout. Confirm all run-owned workers have exited before unlocking it.
 - Check the GitHub stack from the original base to the final head. Report linked PRs in merge order, check status, and any unpublished work. Do not open an aggregate PR.
 - Run `$reflect` once before finishing, including early stops. Review the transcript and cycle pages. Leave skill edits pending approval.
-- Save and verify the findings under `Run reflection` on the last cycle page of this run. Include highest-value work, wasted effort, and next priorities.
+- Save and verify a Chinese reflection on the last cycle page of this run. Include highest-value work, wasted effort, and next priorities.
 - Report elapsed time, verified improvements, evidence, Git status, deferred work, and stop reason. Link cycle pages and disclose incomplete checks, cleanup, or unsaved findings.

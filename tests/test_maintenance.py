@@ -1,0 +1,138 @@
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+LEADER = Path(__file__).resolve().parents[1] / "skills/auto-maintain-mode"
+PROTOCOL = (LEADER / "references/candidate-tree.md").read_text()
+FREEZE, MATERIALIZE, VERIFY, PREPARE, CONFIRM = re.findall(
+    r"```sh\n(.*?)```", PROTOCOL, re.DOTALL
+)
+INSTALL = (LEADER / "scripts/prepare-worker-skills.sh").read_text()
+
+
+class MaintenanceTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.env = dict(
+            PATH=os.environ["PATH"], HOME=str(self.root), GIT_CONFIG_NOSYSTEM="1",
+            GIT_ALLOW_PROTOCOL="file", GIT_AUTHOR_NAME="Test", GIT_COMMITTER_NAME="Test",
+            GIT_AUTHOR_EMAIL="test@example.invalid", GIT_COMMITTER_EMAIL="test@example.invalid",
+        )
+        self.repo = self.root / "repo"
+        self.git(self.root, "init", "-q", self.repo)
+
+    def command(self, cwd, *args, script=None, expected=0, **env):
+        result = subprocess.run(
+            args, cwd=cwd, input=script, text=True, capture_output=True,
+            env={**self.env, **env}, timeout=30,
+        )
+        self.assertEqual(result.returncode, expected, result.stderr or result.stdout)
+        return (result.stderr if expected else result.stdout).strip()
+
+    def git(self, cwd, *args):
+        return self.command(cwd, "git", *args)
+
+    def commit(self, repo):
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-qm", "Fixture")
+        return self.git(repo, "rev-parse", "HEAD")
+
+    def freeze(self):
+        scratch = self.root / "review"
+        scratch.mkdir()
+        parent = self.git(self.repo, "rev-parse", "HEAD")
+        output = self.command(self.repo, "sh", script=FREEZE, parent=parent, scratch=str(scratch))
+        ids = dict(re.findall(r"^(Candidate|Index) tree ([0-9a-f]+)$", output, re.MULTILINE))
+        return dict(
+            parent=parent, scratch=str(scratch), pack=str(scratch / "candidate.pack"),
+            candidate=ids["Candidate"], frozen_index=ids["Index"],
+        )
+
+    def test_review_and_verification_see_hidden_changes(self):
+        repo = self.repo
+        lib = self.root / "library"
+        self.git(self.root, "init", "-q", lib)
+        (lib / "version").write_text("old")
+        old = self.commit(lib)
+        (lib / "version").write_text("new")
+        new = self.commit(lib)
+        self.git(repo, "submodule", "add", "-q", lib.as_uri(), "dep")
+        self.git(repo / "dep", "checkout", "-q", old)
+        self.git(repo, "config", "-f", ".gitmodules", "submodule.dep.ignore", "all")
+        self.git(repo, "config", "diff.summary.textconv", "head -n 1")
+        (repo / ".gitattributes").write_text("records diff=summary\n")
+        (repo / "records").write_text("header\nold value\n")
+        self.commit(repo)
+        (repo / "records").write_text("header\nnew value\n")
+        self.git(repo / "dep", "checkout", "-q", new)
+        snapshot = self.freeze()
+        review = (self.root / "review/review.diff").read_text()
+        for expected in (old, new, "+new value"):
+            self.assertIn(expected, review)
+
+        verifier = self.root / "verifier"
+        self.git(self.root, "clone", "--no-checkout", "-q", repo.as_uri(), verifier)
+        self.command(verifier, "sh", script=MATERIALIZE, **snapshot)
+        self.git(verifier, "submodule", "update", "--init")
+        self.command(verifier, "sh", script=VERIFY, **snapshot)
+        self.git(verifier / "dep", "checkout", "-q", old)
+        self.command(verifier, "sh", script=VERIFY, expected=1, **snapshot)
+
+    def test_publisher_preserves_late_staging(self):
+        repo = self.repo
+        (repo / "notes").write_text("unchanged")
+        self.commit(repo)
+        (repo / "source").write_text("verified")
+        snapshot = self.freeze()
+        snapshot["verified"] = snapshot["candidate"]
+        (repo / "notes").write_text("staged separately")
+        self.git(repo, "add", "notes")
+        (repo / "notes").write_text("unchanged")
+        error = self.command(repo, "sh", script=PREPARE, expected=1, **snapshot)
+        self.assertIn("Index changed after freeze", error)
+        self.assertEqual(self.git(repo, "show", ":notes"), "staged separately")
+        self.git(repo, "restore", "--staged", "notes")
+        self.command(repo, "sh", script=PREPARE, **snapshot)
+        self.git(repo, "commit", "-qm", "Verified")
+        commit = self.git(repo, "rev-parse", "HEAD")
+        self.command(repo, "sh", script=CONFIRM, commit=commit, **snapshot)
+
+    def test_workers_keep_their_pin_across_updates_and_resume(self):
+        def install(run, sha, expected=0):
+            result = self.command(
+                self.root, "sh", "-s", "--", self.root / run, sha,
+                script=INSTALL, expected=expected,
+            )
+            return result if expected else Path(result)
+
+        self.git(
+            self.repo, "config", "--global", f"url.{self.repo.as_uri()}.insteadOf",
+            "https://github.com/RCmerci/auto-maintain.git",
+        )
+        skill = Path("skills/auto-maintain-testing-mode/SKILL.md")
+        leader = Path("skills/auto-maintain-mode/SKILL.md")
+        for file in (skill, leader):
+            (self.repo / file.parent).mkdir(parents=True)
+            (self.repo / file).write_text("first")
+        first = self.commit(self.repo)
+        a = install("run A", first)
+        (self.repo / skill).write_text("second")
+        second = self.commit(self.repo)
+        b = install("run B", second)
+        self.assertEqual((b / ".pi" / skill).read_text(), "second")
+        self.assertFalse((b / ".pi" / leader).exists())
+        self.repo.rename(self.root / "offline")
+        self.assertEqual(install("run A", first), a)
+        self.assertEqual((a / ".pi" / skill).read_text(), "first")
+        install("retry", first, expected=128)
+        (self.root / "offline").rename(self.repo)
+        self.assertEqual((install("retry", first) / ".pi" / skill).read_text(), "first")
+        (b / ".pi" / skill).write_text("local edit")
+        self.assertIn("Modified or missing", install("run B", second, expected=1))
+        self.assertEqual((b / ".pi" / skill).read_text(), "local edit")

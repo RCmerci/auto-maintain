@@ -25,7 +25,7 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
-Return the interruption point, replay steps, control and recovery observations, and resource trend when relevant. A successful retry alone cannot rule out duplicate effects.
+Return the interruption point, replay steps, control and recovery observations, and resource trend when relevant. A successful retry alone cannot rule out duplicate effects. For a repair, also supply your side of the product replay. Capture visible symptoms with matched screenshots or real-time clips.
 
 ## Skip when
 

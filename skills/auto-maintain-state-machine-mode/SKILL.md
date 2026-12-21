@@ -27,7 +27,7 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
-Return a Mermaid state diagram with events and guards, the shortest observed violating path if any, and expected versus actual states and effects. Include runnable reproduction steps and model limits.
+Return a Mermaid state diagram with events and guards, the shortest observed violating path if any, and expected versus actual states and effects. Include runnable reproduction steps and model limits. For a repair, also supply your side of the product replay. Capture visible symptoms with matched screenshots or real-time clips.
 
 ## Skip when
 
