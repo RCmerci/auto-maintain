@@ -15,10 +15,27 @@ require_oid() {
 
 working_tree() (
     export GIT_INDEX_FILE="$1"
-    git read-tree "$parent" &&
+    git read-tree "$2" &&
     git add -A -- . &&
     git write-tree
 )
+
+check_staged_paths() {
+    python3 - "$parent" "$1" "$candidate" <<'PY'
+import subprocess
+import sys
+
+def changed(a, b):
+    output = subprocess.check_output(["git", "diff", "--no-renames", "--ignore-submodules=none",
+                                      "--name-only", "-z", a, b, "--"])
+    return set(output.split(b"\0")) - {b""}
+
+parent, staged, candidate = sys.argv[1:]
+overlap = changed(parent, staged) & changed(staged, candidate)
+if overlap:
+    sys.exit(f"Reconcile staged and working changes before freezing: {sorted(overlap)!r}")
+PY
+}
 
 require_clean() {
     test "$(git write-tree)" = "$candidate" || fail "Index differs from candidate."
@@ -48,7 +65,8 @@ case "$action" in
         scratch=$(cd "$scratch" && pwd -P)
         case "$scratch/" in "$(pwd -P)/"*) rmdir "$scratch"; fail "Freeze outside checkout." ;; esac
         frozen_index=$(git write-tree)
-        candidate=$(working_tree "$scratch/candidate.index")
+        candidate=$(working_tree "$scratch/candidate.index" "$frozen_index")
+        check_staged_paths "$frozen_index"
         test "$(git write-tree)" = "$frozen_index" || fail "Index changed during freeze."
         git diff --no-ext-diff --no-textconv --ignore-submodules=none --submodule=short \
             --full-index --binary "$parent" "$candidate" -- > "$scratch/review.diff"
@@ -75,9 +93,10 @@ case "$action" in
         require_oid "$5"
         scratch=$(mktemp -d)
         trap 'rm -f "$scratch/index" "$scratch/index.lock"; rmdir "$scratch"' EXIT
-        current=$(working_tree "$scratch/index")
+        current=$(working_tree "$scratch/index" "$5")
         test "$current" = "$candidate" || fail "Worktree changed after freeze."
         test "$(git write-tree)" = "$5" || fail "Index changed after freeze. Preserving staged work."
+        check_staged_paths "$5"
         git read-tree -i -m "$5" "$candidate"
         require_clean
         ;;

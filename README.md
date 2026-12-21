@@ -1,6 +1,6 @@
 # auto-maintain
 
-[Auto Maintain Mode](skills/auto-maintain-mode/SKILL.md) coordinates time-boxed repository maintenance from a Codex chat. Each cycle with verified changes opens one ready-for-review GitHub PR. The next PR targets the preceding PR's branch. The leader never merges the stack.
+[Auto Maintain Mode](skills/auto-maintain-mode/SKILL.md) coordinates time-boxed repository maintenance from a Codex chat. Read-only discovery compares several maintenance modes across the repository. Each implementation cycle with verified changes opens one ready-for-review GitHub PR. The next PR targets the preceding PR's branch. The leader never merges the stack.
 
 ## Install the leader
 
@@ -32,6 +32,12 @@ $auto-maintain-mode 1h https://github.com/OWNER/REPO
 The [explicit URL takes precedence](skills/auto-maintain-mode/SKILL.md#target-repository). The duration is an upper bound. The leader stops early when there is no worthwhile work and reports PRs in merge order.
 
 In the `Lambda RTC` graph, the leader writes cycle records and the final reflection in Chinese.
+
+## How work is selected
+
+[Discovery](skills/auto-maintain-mode/references/discovery.md) starts with questions about real workflows. A lifecycle review can uncover invalid transitions, and a benchmark can show that a proposed optimization is unnecessary. Both count as investigations. The leader budgets roughly one fifth of the run for exploration, revisits neglected areas between changes and gives serious regressions and confirmed high-impact failures priority.
+
+Use [leader.py plan](skills/auto-maintain-mode/references/run-tools.md#opportunities-and-coverage) to inspect the current queue, discovery time remaining, blocking reviews, unpublished improvements and coverage by mode and area. Comparable candidates favor less recently improved modes and areas. Each worker has one role in one mode. Only the leader chooses which candidate proceeds to implementation.
 
 ## Operation and recovery
 

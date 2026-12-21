@@ -1,18 +1,18 @@
 # Maintenance worker modes
 
-The [leader](../skills/auto-maintain-mode/SKILL.md) selects a single mode by the outcome it needs to verify. Each specialist adds domain guidance to a fresh VM worker's `$poteto-mode` brief. Read only the selected mode and its relevant pstack sources.
+The [leader](../skills/auto-maintain-mode/SKILL.md) assigns several read-only modes during [discovery](../skills/auto-maintain-mode/references/discovery.md) and selects one mode per implementation cycle. Each specialist adds domain guidance to a fresh VM worker's `$poteto-mode` brief. Read only the selected mode and its relevant pstack sources.
 
 ## Select a mode
 
 | Mode | Choose it when | Reuse from pstack | Evidence for the brief |
 | --- | --- | --- | --- |
 | [docs](../skills/auto-maintain-docs-mode/SKILL.md) | A reader encounters missing, stale, repetitive, or confusing guidance | Technical Writing, Unslop | Corrected claim and tested example |
-| [state-machine](../skills/auto-maintain-state-machine-mode/SKILL.md) | A sequence of events may violate an invariant | Investigation, Model the Domain, formal verification drift checks | Mermaid state diagram, trace, replay, and check limits |
+| [state-machine](../skills/auto-maintain-state-machine-mode/SKILL.md) | A lifecycle has overlapping events, guards or progress guarantees | Investigation, Model the Domain, formal verification drift checks | Mermaid state diagram, trace, replay, and check limits |
 | [bugfix](../skills/auto-maintain-bugfix-mode/SKILL.md) | An established behavior fails | Bug fix, Fix Root Causes, TDD when practical | Same trigger and correctness criterion on both revisions, with a full reference comparison for differential replays |
 | [simplify](../skills/auto-maintain-simplify-mode/SKILL.md) | An extra concept complicates one operation | Refactoring, Subtract Before You Add, Minimize Reader Load | Removed concept and equivalent outputs |
 | [architecture](../skills/auto-maintain-architecture-mode/SKILL.md) | Ownership or dependency direction must change | Architect, Boundary Discipline, Refactoring | Before/after Mermaid diagrams and consumer behavior |
 | [testing](../skills/auto-maintain-testing-mode/SKILL.md) | A check misses regressions, duplicates coverage, or fails intermittently | Test Behavior Not Implementation, Prove It Works | Producer trace or public contract for a coverage gap, discriminating example or reproduced flake |
-| [performance](../skills/auto-maintain-performance-mode/SKILL.md) | A representative workload has a measurable bottleneck | Perf issue, Benchmark Checklist, Hillclimb measurement loop | Measured comparison chart, equivalent outputs, and clips for visible waits |
+| [performance](../skills/auto-maintain-performance-mode/SKILL.md) | A frequent or costly operation has a representative workload to measure | Perf issue, Benchmark Checklist, Hillclimb measurement loop | Measured comparison chart, equivalent outputs, and clips for visible waits |
 | [dependencies](../skills/auto-maintain-dependencies-mode/SKILL.md) | A specific package is unnecessary or blocks a consumer | Blast Radius, Subtract Before You Add | Dependency graph change, project-native install, working consumer |
 | [dx](../skills/auto-maintain-dx-mode/SKILL.md) | Developers or agents face reproducible workflow friction | Encode Lessons in Structure, Correct | Clean setup, command output, failure diagnostic |
 | [reliability](../skills/auto-maintain-reliability-mode/SKILL.md) | Crashes, concurrency, or shutdown risk duplicate effects, lost state, or leaks | Make Operations Idempotent, Runtime forensics | Fault point, replay, durable state, effect counts |
@@ -21,7 +21,7 @@ In any mode, apply the [product evidence protocol](../skills/auto-maintain-mode/
 
 ## Assign a specialist
 
-Follow the [worker protocol](../skills/auto-maintain-mode/references/worker-protocol.md). A specialist receives one role in one mode. The publisher receives neither. Choose one independently reviewable outcome per cycle. The [leader assembles the evidence](../skills/auto-maintain-mode/references/worker-protocol.md#evidence-ownership) from separate role reports.
+Follow the [worker protocol](../skills/auto-maintain-mode/references/worker-protocol.md). A specialist receives one role in one mode. The publisher receives neither. Choose one independently reviewable outcome per implementation cycle. The [leader assembles the evidence](../skills/auto-maintain-mode/references/worker-protocol.md#evidence-ownership) from separate role reports.
 
 | Role | Example assignment for the same lifecycle |
 | --- | --- |

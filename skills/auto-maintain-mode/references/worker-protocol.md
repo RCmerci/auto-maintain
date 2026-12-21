@@ -10,7 +10,9 @@ The leader reads this file and sends the relevant instructions in the kickoff. W
 | `implement` | One selected outcome, baseline, edit scope, and acceptance checks | Assigned paths only | Return the change and local checks for independent verification. |
 | `verify` | Frozen candidate tree ID, parent SHA, baseline, replay recipe, and checks | Read-only | Report pass, fail, or inconclusive for each criterion. Never repair. |
 
-Investigators may return multiple findings. Select one logical change per cycle. If a change could ship or be reverted independently without weakening the selected outcome, give it its own cycle even when the mode matches.
+During [discovery](discovery.md), assign each investigator one mode, one area and a question that can be answered without editing product code. Multiple modes may investigate the same revision in parallel with private fixtures and separate outputs. Return evidence, limits, open questions and any viable candidates to the leader. No investigator selects the next mode or starts a repair.
+
+Investigators may return multiple findings. Select one logical change per implementation cycle. If a change could ship or be reverted independently without weakening the selected outcome, give it its own cycle even when the mode matches.
 Start fresh for each task. Release investigators after reviewing their evidence. Skip investigation only with current evidence for the same baseline. Give the integration owner the [candidate tree protocol](candidate-tree.md) and each verifier the materialization and identity checks.
 
 ## Scope experiments explicitly
@@ -29,7 +31,7 @@ Fill in the specialist's evidence requirements for the assigned role. In every m
 Read <absolute pi workspace>/.pi/skills/auto-maintain-<mode>-mode/SKILL.md directly. Use only that copy. Report its path and stop if it is unavailable.
 Work in <absolute target checkout or verifier scratch>. Read the applicable project instructions there before starting.
 Role: <investigate | implement | verify>. Follow only that section and the applicable skip rules. Produce only your assigned share of the cycle evidence.
-Goal and scope: <outcome or investigation area, checkout, revision, relevant history, exclusions>.
+Goal and scope: <mode, area, bounded question or outcome, checkout, revision, relevant history, exclusions>.
 Writes: <assigned paths or none>. Experiments: <authorized test-only changes and separate paths or none>.
 Scratch: <managed work and retained evidence directories>. Tools: <absolute paths, isolation instructions and cleanup checks>. Stop by <absolute time>.
 Acceptance: <invariants, controls, inputs, baseline, prior replays, artifact locations and required evidence>.
@@ -56,7 +58,7 @@ A specialist's Evidence section describes the completed cycle. Copy only the app
 | Investigator | **Before** on the recorded parent SHA. Report scope, reproduction, expected and observed behavior, impact, proposed improvement, risk, cost, and verification method. For a coverage gap, include the producer trace or public contract. If nothing qualifies, report coverage and limits. |
 | Implementer | Changes, affected paths, local checks and results, artifacts, remaining risks, and unfinished work. Local results cannot substitute for independent verification. |
 | Verifier | **After** on the frozen candidate. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
-| Leader | Match Before and After to the same scenario and revision pair. Check both specialist and product evidence before acceptance. Store the comparison in Logseq and pass only approved evidence to the publisher. |
+| Leader | Match Before and After to the same scenario and revision pair. Check both specialist and product evidence before acceptance. Check that the verifier did not write any part of the change. Record [independent verification](run-tools.md#independent-verification) in the journal, store the comparison in Logseq and pass only approved evidence to the publisher. |
 
 If investigation was skipped, reuse a matching baseline or assign a read-only baseline worker before edits. Keep executable regression recipes and their input hashes in retained evidence. The verifier runs applicable earlier recipes on the current frozen tree and records any changed assumption, drift or omission. Missing required evidence blocks acceptance. A changed parent requires a new baseline. A changed candidate requires a fresh verifier and new After evidence.
 

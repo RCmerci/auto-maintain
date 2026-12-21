@@ -1,6 +1,6 @@
 ---
 name: auto-maintain-mode
-description: Lead a time-boxed repository maintenance run when the user requests autonomous upkeep for a duration. Coordinate isolated Herdr VM workers, record cycles in Logseq, and publish verified changes as stacked GitHub PRs.
+description: Lead a time-boxed repository maintenance run when the user requests autonomous upkeep for a duration. Coordinate proactive reviews across maintenance modes on Herdr VMs, record coverage in Logseq and publish verified changes as stacked GitHub PRs.
 ---
 
 # auto-maintain-mode
@@ -19,7 +19,7 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 
 1. Long-lived leader, short-lived workers.
 2. Evidence-driven maintenance. Demonstrate the problem and the improvement.
-3. One mode and one independently reviewable logical change per cycle. Multiple workers may contribute to that same outcome.
+3. Explore multiple modes in read-only discovery. Use one mode and one independently reviewable outcome per implementation cycle.
 4. Prefer subtraction. Update callers and remove obsolete paths without compatibility layers.
 5. Know when to stop.
 6. Preserve product intent. Get approval before expanding scope or changing direction.
@@ -38,7 +38,8 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 
 ## Time budget
 
-- Convert the requested duration (`30m`, `1h30m`, `5hours`) to one absolute deadline. Reserve the final 10% (up to 30 minutes) for verification and wrap-up.
+- Record the absolute start time and calculate the deadline from the requested duration (`30m`, `1h30m`, `5hours`). Reserve the final 10% (up to 30 minutes) for verification and wrap-up.
+- Plan roughly 20% of the total duration for discovery across modes, split between initial investigation and later gaps. This is a flexible wall-clock budget, including parallel work only once. [Record each investigation interval](references/run-tools.md#discovery-time) and check `plan.budget` after waits and recovery. Keep the wrap-up reserve intact. Spend less when further investigation has little value or urgent repairs require the time. Record material tradeoffs.
 - Check time before dispatch and after waits. Bound waits by the nearest worker, wrap-up, or run deadline. Budget for execution, verification, publication, and recovery before wrap-up.
 - On user stop or expiry, halt dispatch and stop writers. Limit remaining work to safe cleanup, reflection, and reporting. Disclose overruns.
 - Budget for dependency installation, clean builds, regression replays, disk space and cleanup. Check free space before fan-out. If space is tight, finish in-flight checks and reclaim disposable work before starting more. Defer work that cannot fit.
@@ -65,23 +66,26 @@ Agree on early merges as part of publication planning. When asking about publica
 
 - Check Herdr, the publication plan, and Logseq. Assign a unique branch-safe run ID. Lock the isolated [target checkout](#target-repository) for this run and read project rules and relevant memory. Never start another run on a locked checkout.
 - Start a private [run manifest](references/run-tools.md#leader-journal) for recovery. Record task ownership, resources, decisions, PRs and evidence as they change. Keep each identifier stable across retries.
-- Open the first cycle page and prepare [worker skills](#worker-skills) before read-only discovery on the target branch. Record baseline checks.
-- Treat pre-existing failures as candidates. Prioritize data loss, regressions, and broken workflows, then weigh impact, evidence, risk, and time.
-- Confirm discovery workers have exited. Choose a mode from current evidence or an underexplored area. Stop and report missing prerequisites if none is available.
-- Before selecting each next outcome, [inspect the stack](references/run-tools.md#stack-inspection) and triage new reviews and failed checks. Reproduce concerns and distinguish existing defects, incomplete fixes and regressions introduced by the stack. Record affected PRs and evidence. Prioritize repairs that make an earlier PR safe to merge. Suspend unrelated work for confirmed serious regressions. If a safe repair cannot fit, report the affected PRs as unsafe to merge alone.
-- Use one mode per cycle. When no defect is known, give an `investigate` worker a bounded area to explore. Skip modes with missing pstack prerequisites and report gaps.
-- Reassess after repeated low-yield cycles and stop when no worthwhile work remains.
-- Choose only from `docs`, `state-machine`, `bugfix`, `simplify`, `architecture`, `testing`, `performance`, `dependencies`, `dx`, and `reliability`.
+- Open the discovery page and prepare [worker skills](#worker-skills). Record the target SHA, baseline checks, recent coverage and planned questions. Check the repository's workflows, ownership boundaries and previous findings for signals across all ten modes.
+- Follow the [multi-mode discovery protocol](references/discovery.md). Assign several relevant specialists the `investigate` role on the same revision, even with known bugs. Skip modes missing their pinned skill or pstack prerequisites and record the gap. Investigate state transitions where lifecycles matter and performance where a representative workload exists. Cover independent areas as well as different modes. Explain material omissions. A discovery cycle is read-only and creates no branch or PR.
+- Close all discovery assignments and confirm exits before selecting work. Compare the evidence in a shared [opportunity list](references/run-tools.md#opportunities-and-coverage). Repeat discovery during the run when another bounded review outranks an implementation.
 
-## Maintenance cycle
+## Select the next cycle
+
+1. [Inspect the stack](references/run-tools.md#stack-inspection). Triage new reviews and failed checks. Reproduce concerns and record affected PRs and evidence. Separate serious regressions introduced by this stack, incomplete fixes and existing problems. Link each blocking review token to its repair item. Suspend unrelated work until publication and review resolution or documented disproof. If a safe repair cannot fit, identify affected PRs as unsafe to merge alone.
+2. Refresh the list and run `leader.py plan "$run"`. Check coverage by mode and area, unresolved holds, new risks and remaining time. Revalidate stale findings against the confirmed tip. Before continuing in the same mode or area, compare the best alternative and record why the next choice wins.
+3. Prioritize serious stack regressions, confirmed data loss or high-impact failures, valuable unexplored questions, ordinary improvements, then marginal follow-ups. A known ordinary defect never cancels discovery. Rate impact, confidence and total cost within each group. Review risk and favor less recently improved modes and areas when value is comparable. Dispatch a read-only discovery cycle for questions or a single-mode implementation cycle for an evidenced change.
+4. Stop when neither useful investigation nor a verifiable change fits. Record blocked or deferred work and missing prerequisites. Never force a rotation, change or PR for coverage.
+
+## Implementation cycle
 
 Use the [role and reporting protocol](references/worker-protocol.md) for every specialist brief. In any mode, plan [product evidence](references/product-evidence.md) for every product defect repair or performance claim. If discovery reveals a defect, capture the baseline before editing.
 
 1. **Prepare.** Verify the stack tip. State one outcome, its product invariants and the earlier regression cases it may affect. Include only necessary caller, test, and documentation updates. Queue unrelated findings. If none qualifies, skip to Record and Release.
 2. **Execute.** Branch from the tip and checkpoint HEAD, index, working changes, and relevant untracked files. Assign an integration owner. Give fresh `implement` workers disjoint scopes or serialize writes.
-3. **Verify.** Stop writers and [freeze the candidate tree](references/candidate-tree.md). Review its entire diff against the parent for scope. A fresh read-only `verify` worker challenges the expected behavior, tests that snapshot and replays the relevant prior cases. Include newly reported regressions in this set. Any change invalidates the verdict.
+3. **Verify.** Stop writers and [freeze the candidate tree](references/candidate-tree.md). Review its entire diff against the parent for scope. A fresh read-only `verify` worker challenges the expected behavior, tests that snapshot and replays the relevant prior cases. Include newly reported regressions in this set. Any change invalidates the verdict. Record each writer and verifier identity and [link the passing verification](references/run-tools.md#independent-verification) to the selected item before publication.
 4. **Publish or recover.** Follow the stack protocol below. On any unaccepted change, stop writers and isolate the edits. Preserve user work. Halt if recovery cannot be verified.
-5. **Record.** Save the rationale, checkpoint location, changes, evidence, and outcome (`verified`, `no_change`, `rejected`, `deferred`, or `blocked`). Deduplicate backlog items.
+5. **Record.** Save the rationale, checkpoint location, changes, evidence, and outcome (`verified`, `no_change`, `rejected`, `deferred`, or `blocked`). Record `improved` only with the accepted proof key. Report `unpublished` improvements separately. Deduplicate backlog items.
 6. **Release.** Even on failure, release all cycle workers, confirm exits and account for their servers and files. Reclaim only verified disposable work after its last consumer exits. Record cleanup and retained evidence.
 
 ## GitHub PR stack
@@ -103,16 +107,16 @@ Use the [role and reporting protocol](references/worker-protocol.md) for every s
 Use `$herdr-leader-mode` for all VM delegation, including integration, testing, and publication. Start fresh for every independent task.
 Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a scope, acceptance criteria, and a hard stop time.
 
-- General discovery and baseline checks are read-only and use no specialist. For a selected mode, send the role protocol and the specialist's verified absolute VM path.
+- Repository inventory and general baseline checks use no specialist. Every specialist investigation, including initial discovery, uses one pinned mode and the read-only `investigate` role. Send its role protocol and verified absolute VM path. The leader alone selects and assigns modes.
 - Only the separate VM publisher may commit or upload approved evidence to its authorized destination. Give it no specialist role. For split publication, explicitly prohibit VM pushes and PR creation. Only the local Codex leader may push that exact commit and open the PR under the recorded authorization.
 - In every brief explicitly prohibit further delegation, destructive actions, other external writes, and changes to governing skills, permissions, acceptance criteria, deadlines, or memory.
 
 ## Memory and recovery
 
 - Only the leader writes memory. Select `Lambda RTC` explicitly in every `$logseq-cli` operation.
-- Use [write-cycle](references/run-tools.md#cycle-notes) for repeatable note entries after creating the page and its ownership block. Use PR numbers in prose without a leading hash to avoid accidental tags.
+- After creating and checking the page and its ownership block, bind the cycle to the exact page name and `db/id` in the journal. Use [write-cycle](references/run-tools.md#cycle-notes) for repeatable note entries. Use PR numbers in prose without a leading hash to avoid accidental tags.
 - Write all Logseq headings and prose in Chinese, including cycle notes, decisions, evidence summaries, backlog items, and the final reflection. Summarize worker reports in Chinese. Preserve proper names, page IDs, property keys, status codes, SHAs, code, commands, paths, links, and verbatim output.
-- Before selection, review recent cycles for this repo, open backlog items, relevant decisions, and module failures. Revalidate against current code. Expand history only as needed.
+- Review recent cycles for this repository and target, previous coverage by mode and area, backlog, decisions and module failures. Prefer neglected risks when choosing questions. Historical coverage guides selection and never counts as work done this run. Revalidate against current code.
 - Create one page per cycle before dispatch, including discovery and no-change cycles. Use structured child blocks. Serialize allocation and creation across the graph.
 - Start at `[[maintain-cycle-0001]]` or increment the highest `maintain-cycle-<num>` suffix, padding to at least four digits. Verify ownership before writing.
 - Store run ID, GitHub host and repo ID, repo name, branch, checkout, HEAD, start, deadline, baseline, `skills_sha`, and each VM's pi workspace in the cycle's context section. Track each worker's VM, pane, name, and task ID.
@@ -124,5 +128,6 @@ Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a sc
 - During planned wrap-up, verify the final checkout. Confirm all run-owned workers have exited before unlocking it.
 - Check the GitHub stack from the original base to the final head. Report linked PRs in merge order, dependencies that must land together, unresolved findings, check status and unpublished work. Separate per-PR CI, the tested stack head, and the upstream comparison. Give exact revisions and distinguish patch applicability from executed tests. Do not open an aggregate PR.
 - Run `$reflect` once before finishing, including early stops. Review the transcript and cycle pages. Leave skill edits pending approval.
+- Report what was investigated and what improved, grouped by mode and area. Include discovery time spent against budget, meaningful no-change results, gaps, priority tradeoffs and the next questions. Store this summary in Logseq for the next run.
 - Save and verify a Chinese reflection on the last cycle page of this run. Include highest-value work, wasted effort, and next priorities.
 - Report elapsed time, verified improvements, evidence, Git status, deferred work, and stop reason. Link cycle pages and disclose incomplete checks, cleanup, or unsaved findings.

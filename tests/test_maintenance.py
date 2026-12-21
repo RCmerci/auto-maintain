@@ -61,6 +61,38 @@ class MaintenanceTest(unittest.TestCase):
         return self.command(repo, CANDIDATE, action, *(values[k] for k in fields[action]),
                             expected=expected)
 
+    def test_forced_ignored_addition_survives_publication(self):
+        repo = self.repo
+        (repo / ".gitignore").write_text("*.out\n")
+        self.commit(repo)
+        (repo / "expected.out").write_text("approved")
+        (repo / "other.out").write_text("generated")
+        self.git(repo, "add", "-f", "expected.out")
+        (repo / "source").write_text("change")
+        snap = self.freeze()
+        self.assertEqual(self.git(repo, "ls-tree", "--name-only", snap["candidate"]).splitlines(),
+                         [".gitignore", "expected.out", "source"])
+        verifier = self.root / "verifier"
+        self.git(self.root, "clone", "--no-checkout", "-q", repo, verifier)
+        self.candidate(verifier, "materialize", snap)
+        self.assertEqual((verifier / "expected.out").read_text(), "approved")
+        snap["verified"] = self.git(verifier, "write-tree")
+        self.candidate(repo, "stage", snap)
+        self.git(repo, "commit", "-qm", "publish")
+        self.candidate(repo, "confirm", snap, commit=self.git(repo, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(repo, "show", "HEAD:expected.out"), "approved")
+
+    def test_freeze_rejects_divergent_staged_content(self):
+        path = self.repo / "two versions"
+        path.write_text("before")
+        parent = self.commit(self.repo)
+        path.write_text("staged")
+        self.git(self.repo, "add", path)
+        path.write_text("working")
+        self.command(self.repo, CANDIDATE, "freeze", parent, self.root / "review", expected=1)
+        self.assertEqual(self.git(self.repo, "show", ":two versions"), "staged")
+        self.assertEqual(path.read_text(), "working")
+
     def test_rejects_drift_and_preserves_previous_snapshot(self):
         (self.repo / "file").write_text("before")
         self.commit(self.repo)

@@ -4,7 +4,7 @@ Use [verify-candidate.sh](../scripts/verify-candidate.sh) from the [verified VM 
 
 ## Freeze before verification
 
-The integration owner stops writers, confirms HEAD is the recorded parent, resolves conflicts and compares staged, unstaged and untracked paths with the approved scope. Reconcile differences between staged and working content. The script snapshots the real index separately, then builds a private index from the parent so ignored tracked files are included. Set `freeze` to a **new** absolute directory inside retained evidence outside the checkout.
+The integration owner stops writers, confirms HEAD is the recorded parent, resolves conflicts and compares staged, unstaged and untracked paths with the approved scope. Reconcile differences between staged and working content. The script seeds a private index from the actual staged tree, including force-added ignored files. It overlays working changes and stops when a staged path has a conflicting working version. Reconcile both versions before retrying in a fresh directory. Set `freeze` to a **new** absolute directory inside retained evidence outside the checkout.
 
 ```sh
 set -eu
@@ -33,7 +33,7 @@ Report the observed tree, parent SHA and evidence. Never change the integration 
 
 ## Publish only the accepted pair
 
-The publisher confirms the remote base still points to the recorded parent. Keep the integration checkout locked and writers stopped. In that checkout, compare the candidate, verifier's tree and freshly computed working tree. Check the real index against its recorded tree immediately before staging. Preserve unexpected staged work and stop on drift.
+The publisher confirms the remote base still points to the recorded parent. Keep the integration checkout locked and writers stopped. In that checkout, compare the candidate, verifier's tree and working tree rebuilt from the same frozen index. Check the real index against its recorded tree immediately before staging. Preserve unexpected staged work and stop on drift.
 
 ```sh
 set -eu

@@ -17,7 +17,7 @@ class LeaderTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.run = self.root / "run"
         self.context = dict(run_id="demo", host="github.com", repo="a/b", repo_id=42,
-                            branch="main", base=BASE, skills_sha=BASE,
+                            branch="main", base=BASE, skills_sha=BASE, started_at="2026-01-01T11:00:00Z",
                             deadline="2026-01-01T12:00:00Z", authorization="VM only")
         self.call("run-manifest", "init", self.run, data=self.context)
 
@@ -47,7 +47,231 @@ class LeaderTest(unittest.TestCase):
         self.assertEqual(state["context"], self.context)
         self.assertEqual(list(state["events"]), ["start"])
 
+    def opportunity(self, key, item, mode, area, priority, status, **kwargs):
+        self.record(key, "opportunity", item=item, mode=mode, area=area,
+                    priority=priority, status=status, revision=kwargs.pop("revision", BASE),
+                    evidence=kwargs.pop("evidence", "report/" + key), **kwargs)
+
+    def plan(self):
+        return json.loads(self.call("plan", self.run))
+
+    def verify_item(self, target, cycle="01", **overrides):
+        self.record("author", "task", cycle=cycle, phase="implement", agent="writer")
+        self.record("observer", "task", cycle=cycle, phase="verify", agent="reader")
+        event = dict(cycle=cycle, item=target, parent=BASE, candidate=TREE, verified=TREE,
+                     implementer="author", verifier="observer", verdict="pass", evidence="verify/report")
+        self.record("proof", "verification", **{**event, **overrides})
+
+    def test_improved_requires_independent_verification_and_matching_publication(self):
+        item = ("query", "performance", "search", "normal")
+        self.opportunity("idea", *item, "candidate")
+        self.opportunity("bad", *item, "improved", success=False)
+        for overrides in (dict(verifier="author"), dict(verified=BASE), dict(verdict="fail"),
+                          dict(item="other"), dict(parent=HEAD)):
+            self.verify_item("query", success=False, **overrides)
+        self.verify_item("query")
+        self.opportunity("wrong", *item, "improved", verification="proof",
+                         revision=HEAD, success=False)
+        self.opportunity("done", *item, "improved", verification="proof")
+        self.assertEqual(self.plan()["modes"]["performance"], "improved")
+        self.assertEqual(self.plan()["unpublished"], ["query"])
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=BASE,
+                    success=False)
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.assertEqual(self.plan()["unpublished"], [])
+
+    def test_verifier_cannot_be_any_of_the_writers(self):
+        self.opportunity("idea", "query", "performance", "search", "normal", "candidate")
+        self.record("other-writer", "task", phase="implement", agent="reader")
+        self.verify_item("query", success=False)
+        self.assertEqual(self.plan()["modes"]["performance"], "investigated")
+
+    def test_unlinked_review_cannot_use_an_unrelated_repair(self):
+        self.opportunity("bad", "lost", "bugfix", "save", "regression", "candidate")
+        self.record("block", "triage", token="review", decision="blocking")
+        self.assertEqual(self.plan()["queue"], [])
+        self.record("dismiss", "triage", token="review", decision="dismissed",
+                    revision=BASE, evidence="report/negative")
+        self.verify_item("lost")
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.record("second", "triage", token="different", decision="blocking")
+        self.record("resolve", "triage", token="different", decision="addressed",
+                    verification="proof", success=False)
+
+    def test_reopened_regression_rejects_previous_acceptance(self):
+        item = ("lost", "reliability", "save", "regression")
+        self.opportunity("bad", *item, "candidate")
+        self.verify_item("lost")
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.opportunity("done", *item, "improved", verification="proof", revision=HEAD)
+        self.opportunity("again", *item, "candidate", cycle="02", revision=HEAD)
+        self.opportunity("reuse", *item, "improved", verification="proof", revision=HEAD,
+                         success=False)
+        self.record("block", "triage", token="reopened", decision="blocking", item="lost")
+        self.record("reuse-review", "triage", token="reopened", decision="addressed",
+                    verification="proof", success=False)
+        self.assertEqual(self.plan()["holds"], ["lost", "reopened"])
+
+    def test_regression_hold_survives_downgrade_and_is_shared_with_triage(self):
+        self.opportunity("plan", "query", "performance", "search", "explore", "planned")
+        self.opportunity("bad", "lost", "bugfix", "save", "regression", "candidate")
+        self.opportunity("delay", "lost", "bugfix", "save", "normal", "deferred")
+        self.assertEqual(self.plan()["holds"], ["lost"])
+        self.assertEqual(self.plan()["queue"], [])
+        self.opportunity("deny", "lost", "bugfix", "save", "normal", "no_change", success=False)
+        self.opportunity("deny", "lost", "bugfix", "save", "normal", "no_change",
+                         resolution="disproved")
+        self.record("block", "triage", token="review", decision="blocking")
+        self.assertEqual(self.plan()["queue"], [])
+        self.record("downgrade", "triage", token="review", decision="deferred", success=False)
+        self.record("resolve", "triage", token="review", decision="addressed", success=False)
+        self.record("resolve", "triage", token="review", decision="dismissed",
+                    revision=BASE, evidence="case/negative")
+        self.assertEqual([o["item"] for o in self.plan()["queue"]], ["query"])
+
+    def test_linked_review_only_allows_its_verified_repair(self):
+        self.opportunity("other", "query", "performance", "search", "explore", "planned")
+        self.opportunity("bad", "lost", "bugfix", "save", "regression", "candidate")
+        self.record("block", "triage", token="risk", item="lost", decision="blocking")
+        self.assertEqual([o["item"] for o in self.plan()["queue"]], ["lost"])
+        self.verify_item("lost")
+        self.opportunity("done", "lost", "bugfix", "save", "normal", "improved", verification="proof")
+        self.assertEqual(self.plan()["queue"], [])
+        self.record("fix", "triage", token="risk", decision="addressed", verification="proof", success=False)
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.record("fix", "triage", token="risk", decision="addressed", verification="proof")
+        self.assertEqual(self.plan()["holds"], [])
+        self.assertEqual([o["item"] for o in self.plan()["queue"]], ["query"])
+
+    def test_invalid_transitions_leave_saved_state_unchanged(self):
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        before = (self.run / "run.json").read_bytes()
+        self.record("fresh", "refresh", base=TREE, evidence="changed", success=False)
+        self.record("resume", "resume", number=6, base=TREE, evidence="irrelevant",
+                    authorization="wrong PR", success=False)
+        self.record("child", "pr", cycle="02", number=8, base="main", parent=HEAD,
+                    head="d"*40, tree=TREE, success=False)
+        self.record("child", "pr", cycle="02", number=8, base="auto-maintain/demo/01",
+                    parent=BASE, head="d"*40, tree=TREE, success=False)
+        self.assertEqual((self.run / "run.json").read_bytes(), before)
+        self.assertEqual(self.plan()["tip"], HEAD)
+        self.record("child", "pr", cycle="02", number=8, base="auto-maintain/demo/01",
+                    parent=HEAD, head="d"*40, tree=TREE)
+        self.assertEqual(self.plan()["tip"], "d"*40)
+
+    def test_budget_merges_parallel_intervals_across_restarts(self):
+        def stamp(minute):
+            return f"2026-01-01T11:{minute:02d}:00Z"
+        for key, mode, start, end in [("x", "performance", 0, 6), ("y", "state-machine", 2, 9),
+                                      ("z", "performance", 4, 7), ("w", "testing", 12, 14)]:
+            self.record(key, "discovery_start", mode=mode, at=stamp(start))
+            self.record(key+"-end", "discovery_end", start=key, at=stamp(end))
+        budget = self.plan()["budget"]
+        self.assertEqual(budget["allocated_seconds"], 720)
+        self.assertEqual(budget["used_seconds"], 660)
+        self.assertEqual(budget["remaining_seconds"], 60)
+        self.assertEqual(budget["mode_seconds"]["performance"], 420)
+        self.assertEqual(budget["last_end"], "2026-01-01T11:14:00+00:00")
+        self.record("twice", "discovery_end", start="x", at=stamp(9), success=False)
+        self.record("open", "discovery_start", mode="docs", at=stamp(20))
+        self.record("reverse", "discovery_end", start="open", at=stamp(17), success=False)
+        self.assertEqual(self.plan()["budget"]["active"], ["open"])
+        self.record("done", "discovery_end", start="open", at=stamp(23))
+        self.assertEqual(self.plan()["budget"]["remaining_seconds"], 0)
+        self.assertEqual(self.plan()["budget"]["used_seconds"], 840)
+
+    def test_same_priority_promotes_value_and_underrepresented_work(self):
+        for i in range(4):
+            self.opportunity("bug"+str(i), "b"+str(i), "bugfix", "export", "normal", "candidate")
+        self.opportunity("late", "sync", "state-machine", "worker", "normal", "candidate")
+        self.assertEqual(self.plan()["queue"][0]["item"], "sync")
+        for rating in [dict(impact="high"), dict(confidence="high"), dict(cost="low")]:
+            self.opportunity("win"+next(iter(rating)), "b1", "bugfix", "export",
+                             "normal", "candidate", **rating)
+            self.assertEqual(self.plan()["queue"][0]["item"], "b1")
+        self.opportunity("invalid", "sync", "state-machine", "worker", "normal", "candidate",
+                         cost="free", success=False)
+
+    def test_recent_improvements_break_ties_without_overriding_impact(self):
+        item = ("first", "bugfix", "editor", "normal")
+        self.opportunity("candidate", *item, "candidate")
+        self.verify_item("first")
+        self.opportunity("done", *item, "improved", verification="proof")
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        for key, mode, area in [("bug", "bugfix", "editor"), ("same", "performance", "editor"),
+                                ("fresh", "performance", "search"), ("also", "performance", "import")]:
+            self.opportunity(key, key, mode, area, "normal", "candidate", revision=HEAD, cycle="02")
+        self.assertEqual([x["item"] for x in self.plan()["queue"]],
+                         ["fresh", "also", "same", "bug"])
+        self.opportunity("urgent", "bug", "bugfix", "editor", "normal", "candidate",
+                         revision=HEAD, cycle="02", impact="high")
+        self.assertEqual(self.plan()["queue"][0]["item"], "bug")
+
+    def test_cycle_page_binding_is_unique_and_immutable(self):
+        self.record("bind", "page", page="maintain-cycle-0007", page_id=21)
+        self.record("other", "page", cycle="02", page="maintain-cycle-0008", page_id=22)
+        self.record("rename", "page", page="maintain-cycle-0009", page_id=23, success=False)
+        self.record("reuse", "page", cycle="03", page="maintain-cycle-0007", page_id=24,
+                    success=False)
+        self.record("reuse-id", "page", cycle="03", page="maintain-cycle-0010", page_id=22,
+                    success=False)
+        self.record("wrong", "note", title="验收", lines=["第一轮"], page="maintain-cycle-0008",
+                    success=False)
+
+    def test_specialist_discovery_competes_with_known_bugs(self):
+        self.opportunity("bug", "one", "bugfix", "export", "normal", "candidate")
+        self.opportunity("fsm", "two", "state-machine", "editor", "explore", "planned")
+        self.opportunity("perf", "three", "performance", "search", "explore", "planned")
+        self.opportunity("small", "four", "simplify", "export", "marginal", "candidate")
+        plan = self.plan()
+        self.assertEqual([x["item"] for x in plan["queue"]], ["two", "three", "one", "four"])
+        self.assertEqual(plan["modes"]["performance"], "unexplored")
+        self.assertEqual(plan["areas"]["export"]["bugfix"], "investigated")
+        self.assertEqual(plan["modes"]["docs"], "unexplored")
+        specialists = {p.parent.name[len("auto-maintain-"):-len("-mode")]
+                       for p in LEADER.parents[2].glob("auto-maintain-*-mode/SKILL.md")}
+        self.assertEqual(set(plan["modes"]), specialists)
+
+        self.opportunity("fsm-done", "two", "state-machine", "editor", "explore", "no_change")
+        self.opportunity("perf-blocked", "three", "performance", "search", "explore", "blocked")
+        self.opportunity("defer", "four", "simplify", "export", "marginal", "deferred")
+        self.verify_item("one", cycle="02")
+        self.record("publish", "pr", cycle="02", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        plan = self.plan()
+        self.assertEqual(plan["modes"]["state-machine"], "investigated")
+        self.assertEqual(plan["modes"]["performance"], "unexplored")
+        self.assertEqual(plan["modes"]["simplify"], "investigated")
+        self.assertEqual([x["item"] for x in plan["queue"]], ["one"])
+        self.assertTrue(plan["queue"][0]["needs_recheck"])
+        self.opportunity("done", "one", "bugfix", "export", "normal", "improved",
+                         revision=HEAD, cycle="02", verification="proof")
+        self.assertEqual(self.plan()["modes"]["bugfix"], "improved")
+        self.assertEqual(self.plan()["queue"], [])
+
+    def test_serious_regression_preempts_other_investigations(self):
+        self.opportunity("perf", "query", "performance", "search", "explore", "planned")
+        self.opportunity("loss", "lost", "reliability", "save", "critical", "candidate")
+        self.assertEqual(self.plan()["queue"][0]["item"], "lost")
+        self.opportunity("reg", "broken", "bugfix", "sync", "regression", "candidate")
+        self.assertEqual([x["item"] for x in self.plan()["queue"]], ["broken"])
+        self.opportunity("stop", "broken", "bugfix", "sync", "regression", "blocked")
+        self.assertEqual(self.plan()["queue"], [])
+        self.assertEqual(self.plan()["holds"], ["broken"])
+
+    def test_opportunity_records_require_consistent_evidence(self):
+        self.opportunity("ask", "query", "performance", "search", "explore", "planned")
+        for key, mode, priority, status, proof in [
+            ("unknown", "speed", "normal", "candidate", "trace"),
+            ("relabel", "bugfix", "normal", "candidate", "trace"),
+            ("empty", "performance", "explore", "no_change", ""),
+            ("guess", "performance", "critical", "planned", "guess"),
+        ]:
+            self.opportunity(key, "query", mode, "search", priority, status, evidence=proof,
+                             success=False)
+        self.assertEqual(self.plan()["modes"]["performance"], "unexplored")
+
     def test_cycle_writes_require_ownership_and_readback(self):
+        self.record("page", "page", page="maintain-cycle-0001", page_id=12)
         self.record("proof", "note", page="maintain-cycle-0001", title="验收", lines=["检查 #123，完成"])
         self.fake("logseq", """
 args = sys.argv[1:]
@@ -67,13 +291,15 @@ else:
     p.write_text(json.dumps(root))
     print(json.dumps(dict(status="ok")))
 """)
-        def owner(run_id):
+        def owner(run_id, page_id=12):
             self.root.joinpath("page").write_text(json.dumps({
-                "block/name":"maintain-cycle-0001", "db/id":12, "block/children":[
+                "block/name":"maintain-cycle-0001", "db/id":page_id, "block/children":[
                     {"block/title":"运行上下文", "block/children":[
                         {"block/title":f"run_id {run_id}，github.com"}]}]}))
         args = ["write-cycle", self.run, "proof"]
         owner("demo-other")
+        self.call(*args, "--apply", success=False)
+        owner("demo", 13)
         self.call(*args, "--apply", success=False)
         owner("demo")
         self.assertIn("PR 123，", self.call(*args))
@@ -106,12 +332,19 @@ else:
             (self.root / "fixture").write_text(json.dumps(fixture))
             return json.loads(self.call("check-stack", self.run, success=ok))
         check(True)
+        self.opportunity("broken", "stop", "reliability", "import", "regression", "blocked",
+                         revision=HEAD)
+        self.assertEqual(check(False)["blocking"], ["stop"])
+        self.opportunity("clear", "stop", "reliability", "import", "regression", "no_change",
+                         revision=HEAD, resolution="disproved")
+        check(True)
         comment = dict(id=1, updated_at="2026-01-01", html_url="https://example.invalid/comment")
         fixture["repos/a/b/pulls/7/comments"].append([comment])
         token = check(False)["prs"][0]["unseen"][0]["token"]
         self.record("review", "triage", token=token, decision="blocking")
-        check(False)
-        self.record("fixed", "triage", token=token, decision="addressed")
+        self.assertEqual(check(False)["blocking"], self.plan()["holds"])
+        self.record("fixed", "triage", token=token, decision="dismissed",
+                    revision=HEAD, evidence="report/negative")
         check(True)
         comment["updated_at"] = "2026-01-02"
         check(False)
@@ -127,11 +360,17 @@ else:
         check(False)
         fixture["repos/a/b/git/commits/"+HEAD]["parents"] = [{"sha":BASE}]
         pr["state"] = "MERGED"
-        self.assertIn("merged tip needs reconciliation", check(False)["blocking"])
-        self.record("resume", "resume", number=7, base=HEAD, evidence="included",
-                    authorization="explicit continuation")
-        self.assertTrue(check(False)["upstream_moved"])
+        self.assertIn("merged tip needs reconciliation", check(False)["prs"][0]["errors"])
+        resume = dict(number=7, base=HEAD, evidence="included", authorization="explicit continuation")
+        self.record("resume", "resume", success=False, **resume)
         fixture["repos/a/b/git/ref/heads/main"]["object"]["sha"] = HEAD
+        refs = "repos/a/b/git/matching-refs/heads/auto-maintain/demo/01"
+        fixture[refs] = [{"ref":"refs/heads/auto-maintain/demo/01"}]
+        check(False)
+        self.record("resume", "resume", success=False, **resume)
+        fixture[refs] = []
+        check(False)
+        self.record("resume", "resume", **resume)
         self.assertFalse(check(True)["upstream_moved"])
 
         new_head = "d" * 40
