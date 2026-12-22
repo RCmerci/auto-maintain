@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+from app_evidence import ComparisonHTML, check_app_evidence, check_urls
 from run_state import RunState, context, note_text, require
 
 
@@ -76,15 +77,32 @@ def unseen_reviews(api, number, decisions):
     return unseen
 
 
-def inspect_stack(state, resume=None):
-    run = state.run
-    repo = run["host"] + "/" + run["repo"]
-
+def github_api(run):
     def api(path="", *options):
         return output("gh", "api", "--hostname", run["host"], "repos/" + run["repo"] + path,
                       *options)
 
     require(api()["id"] == run["repo_id"], "GitHub repository identity changed")
+    return api
+
+
+def comparison_errors(state, cycle, api):
+    event = state.prs[cycle]
+    links = state.events[state.media[cycle]]
+    kind = state.events[state.verified[cycle]]["comparison"]["kind"]
+    pr = api(f'/pulls/{event["number"]}', "-H", "Accept: application/vnd.github.html+json")
+    if pr["number"] != event["number"] or pr["head"]["sha"] != event["head"]:
+        return ["Comparison belongs to a different PR or head"]
+    parser = ComparisonHTML()
+    parser.feed(pr.get("body_html") or "")
+    parser.close()
+    return parser.errors(kind, links)
+
+
+def inspect_stack(state, resume=None):
+    run = state.run
+    repo = run["host"] + "/" + run["repo"]
+    api = github_api(run)
     live = api("/git/ref/heads/" + quote(run["branch"], safe="/"))["object"]["sha"]
     blocked = state.holds
     report = {"upstream": live, "prs": [], "blocking": blocked, "tested_base": state.baseline,
@@ -97,7 +115,7 @@ def inspect_stack(state, resume=None):
         base, parent = event["base"], event["parent"]
         pr = output("gh", "pr", "view", str(number), "--repo", repo, "--json", fields)
         commit = api("/git/commits/" + event["head"])
-        errors = []
+        errors = comparison_errors(state, cycle, api) if cycle in state.media else []
         for field, expected, actual in [
             ("PR number", number, pr["number"]),
             ("PR base", base, pr["baseRefName"]),
@@ -150,6 +168,8 @@ def main():
         action.add_argument("run", type=Path)
         if name == "record":
             action.add_argument("key")
+            action.add_argument("--prose-repo", help="Absolute path to the frozen Git checkout")
+            action.add_argument("--prose-vm", help="Verified SSH destination for the checkout")
     commands.add_parser("plan", help="Rank opportunities and report coverage").add_argument("run", type=Path)
     commands.add_parser("check-stack").add_argument("run", type=Path)
     write = commands.add_parser("write-cycle")
@@ -180,6 +200,11 @@ def main():
             event = json.load(sys.stdin)
             if not state.apply(args.key, event):
                 return
+            check_app_evidence(state, event, args.prose_repo, args.prose_vm)
+            if event["kind"] == "media_update":
+                check_urls(event)
+                errors = comparison_errors(state, event["cycle"], github_api(state.run))
+                require(not errors, f"Cannot replace media: {errors}")
             if event["kind"] == "resume":
                 report = inspect_stack(state, resume=event)
                 require(not report["blocking"], f"Reconcile before resume: {report}")

@@ -1,6 +1,24 @@
 # Product evidence across modes
 
-Apply this protocol to every product defect repair and performance claim, regardless of mode. The leader selects the evidence below by observable impact and plans both sides before any edit. If the impact emerges during investigation, obtain the missing baseline first. A diagram, fault trace, or green test log alone cannot demonstrate a visible improvement.
+## Exercise the running app
+
+The primary acceptance check for every code change is a real user operation. This includes internal refactors, dependencies, build and test code. For indirect changes, follow the affected consumer through the app. Pure prose changes still need the relevant documentation checks. Add the specialist checks, automated tests, applicable TLA+/TLC runs and code review. A model trace, CLI replay, API response, component harness or passing CI alone cannot establish app behavior.
+
+1. **Before editing**, map each changed behavior to a user entry point. Pick the affected web browser, desktop app or mobile simulator. Exercise each distinct platform path the change affects. For shared logic, explain which representative client covers it and name untested clients. Confirm the build, access, disposable data and time needed for both runs.
+2. **On the parent**, use representative, populated data that exercises the trigger and a nearby normal case. Reproduce the failure for a fix. For a behavior-preserving change, record the behavior to preserve. If a new operation is unavailable, show the prior user path and define the new expected result.
+3. **On the frozen candidate**, a fresh verifier builds and launches that exact app. Confirm the running build identity and reset the fixture. Perform the same actions manually or through UI automation using real controls. Check the visible result and affected state. For writes, reopen or reload and verify persistence. For startup, open populated data and wait for the expected content. An installed binary, process, shell screen or absence of a crash is insufficient.
+4. **Inspect and record** the parent and candidate identities, platform and version, build, fixture, actions, expected and actual results, captures and gaps. Keep screenshots or clips in private evidence. Add logs or persisted state for effects that are hard to see. Label test hosts and their limits. A host must run the real affected path. Reject mocks, stale builds and routes that bypass the changed code.
+5. **Decide from observation.** A wrong result fails even if every other check passes. A missing app, unavailable simulator, unsafe fixture or incomplete run is inconclusive. Record the precise blocker or defer if time runs out. Never record passing verification, mark improved or publish until all affected operations pass. Rebuild and repeat after any change to the candidate.
+
+For example, to verify a timeline timestamp fix, open a populated journal containing a block created between whole seconds. Check that the expected entry appears under the correct day, terminate the app, then reopen the same journal and check again. An empty journal would miss this regression.
+
+## Choose data and access
+
+- Recreate how people actually use the app, including realistic data volume, history, permissions, sync state and reopening existing work. Prefer authorized existing data in a dedicated test account or an isolated, sanitized copy of real data. Confirm the intended account, environment and dataset by identity before use.
+- When login is needed, check `secrets` by name and description for a suitable test account. Use the approved secret provider on the test host and the normal app login and unlock screens. Limit access to the required entries. Never print, persist or relay values in arguments, worker briefs, transcripts, screenshots, logs or PRs. Avoid recording during authentication. If login is necessary and no suitable account is available, report the missing access.
+- Use read-only actions on shared data. For writes, destructive scenarios and fault injection, prepare an authorized disposable copy or isolated test workspace. A test login grants no additional permission to change shared data or send messages. Do not use personal credentials or transfer private data between hosts.
+- Use synthetic inputs for missing boundary cases, reproducibility or isolation when real data is unavailable, unsafe or insufficient. Preserve real-world structure and scale. Explain the choice and what it leaves untested. An offline fixture cannot prove authenticated behavior. Run both when a precise reproducer and a realistic workflow cover different risks.
+- Record the data source category and non-sensitive setup steps. Keep evidence private. If a screen contains private data, retain a sanitized observation or redacted capture. Use safe representative data for shareable reproductions.
 
 ## Define the product invariants
 
@@ -17,15 +35,16 @@ The verifier challenges assumptions shared by the implementation and the replay.
 
 ## Capture on the VM
 
-1. Put the user action, fixture, expected outcome, capture format, and delivery route in each relevant brief. Use synthetic data and the product window only.
+1. Put the user action, fixture, expected outcome, capture format, and delivery route in each relevant brief. Capture only the product window after login. Keep private content out of shared artifacts.
 2. Assign a persistent private directory outside the checkout, keyed by run ID and cycle number. Give each role a separate output folder. Keep the files until delivery is confirmed.
 3. Have the investigator or read-only baseline worker capture `before` on the confirmed parent SHA. A fresh verifier captures `after` on the [frozen candidate](candidate-tree.md). Match initial state, data, viewport, environment, and input. For different VMs, share approved copies and confirm comparable environments.
 4. Record both identifiers, the scenario, replay steps, and file locations. Inspect the actual captures. Recapture a changed side if its revision changes. Never reconstruct a missing failure with a mockup.
 
 | Change | Evidence for the reviewer |
 | --- | --- |
-| Visible defect | Matched screenshots, or real-time clips from the same trigger through the transient failure and correction |
-| CLI, API, or headless defect | Side-by-side terminal captures, actual responses, or persisted state with the same input |
+| Every code change | Actual app actions, matched observations, expected result and retained screenshots or clips. Include an inline summary in the PR. |
+| User-perceptible change in any mode | Mandatory Before and After app screenshots for a stable symptom or paired real-time screen recordings spanning the same trigger and outcome for transient behavior. This includes internal defects users notice on reopen, sync or interaction. |
+| CLI, API, or headless defect | Supplement the app check with side-by-side terminal captures, actual responses, or persisted state with the same input |
 | Performance | Chart of repeated measurements on a common scale, units, sample counts, variation, absolute results, and relative change when defined |
 | Perceptible latency | Add real-time clips from input to usable result when practical. Record separately from benchmark samples. |
 
@@ -46,9 +65,9 @@ If a detector exits zero when it finds the bug, label it as reproduction evidenc
 
 - The verifier reruns the checks. The leader assembles the comparison under [evidence ownership](worker-protocol.md#evidence-ownership) and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.
 - For text comparisons, put the observed values directly under **Before / After** in the PR's verification section. A chart rendered from measured values can also be included inline. Keep source data in the cycle directory.
-- For media, identify an existing authorized artifact destination and its upload command before editing. Give the publisher the exact approved files, destination, visibility, and reviewer audience. No other worker uploads files.
+- Keep app captures private unless required for the reviewer or approved for sharing. For shared media, identify an existing authorized artifact destination and its upload command before editing. Give the publisher the exact approved files, destination, visibility, and reviewer audience. No other worker uploads files.
 - The publisher uses the destination's existing uploader with a stable key such as `<run-id>/<cycle-num>/<tree-id>/before.png`. Reuse a matching upload after interruption. Never overwrite mismatched content or broaden access.
 - Before opening the PR, return the resulting durable URLs. Check that a reviewer with the intended access can open each image or play each clip and that the content matches the approved artifact. A VM path or a link requiring the publisher's personal session is insufficient.
-- Embed matching image URLs in the PR or link both videos with clear labels and a caption. Keep binaries out of the product branch. Inspect the published PR and report broken links to the leader.
+- For every user-perceptible change, include a **Before / After** section in the PR body. Embed both screenshots or link both playable screen recordings. Label each side and caption the same action, the original failure and the corrected result. A text summary, CI logs, local files or one capture cannot substitute for the pair. Keep binaries out of the product branch. Inspect the published PR and report broken links to the leader. [Record and verify replacements](run-tools.md#replace-comparison-links) before advancing.
 - If evidence is missing or required media cannot be stored and verified, preserve artifacts and defer the PR. Inline comparisons need no media host. Do not advance the stack. Report the exact gap.
 - The leader stores the comparison, artifact locations, URLs, and reproduction steps in the cycle's Logseq page. Include working links or the inline comparison in the final report.

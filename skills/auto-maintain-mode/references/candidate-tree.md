@@ -22,7 +22,7 @@ set -eu
 "$verify" materialize "$parent" "$candidate" "$pack"
 ```
 
-Resolve required submodule and large-file payloads at their pinned revisions. Keep outputs outside the checkout. Run the assigned checks and [prior regression recipes](run-tools.md#regression-replays). After testing, confirm HEAD, index tree, working files, submodules and absence of unexpected untracked files.
+Resolve required submodule and large-file payloads at their pinned revisions. Keep outputs outside the checkout. Build and [exercise the running app](product-evidence.md#exercise-the-running-app) from this tree for every code change. Record the actual build identity and observations. Run the assigned checks and [prior regression recipes](run-tools.md#regression-replays). After testing, confirm HEAD, index tree, working files, submodules and absence of unexpected untracked files.
 
 ```sh
 set -eu

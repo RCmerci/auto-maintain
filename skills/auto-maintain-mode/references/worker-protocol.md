@@ -25,7 +25,7 @@ If a hypothesis needs a product edit, stop and return the proposed experiment to
 
 Retain Herdr's VM-only instructions. Use the [verified pi workspace](../SKILL.md#worker-skills) for this VM and run. Expand the path below to an absolute path containing the recorded SHA. Confirm the selected skill belongs to that snapshot. Give each worker separate scratch outside the checkout and workspace. Pass prior artifacts by readable paths, including across VMs.
 
-Fill in the specialist's evidence requirements for the assigned role. In every mode, include the applicable [product evidence](product-evidence.md) instructions directly in the brief for a defect repair or performance claim. Include the [replay instructions](product-evidence.md#hand-off-a-bug-replay) for repairs. If investigation reveals a new impact, update the brief and obtain the matching baseline before implementation.
+Fill in the specialist's evidence requirements for the assigned role. In every mode, copy the [real app requirements](product-evidence.md#exercise-the-running-app) directly into the brief for every code change. Include the relevant additional evidence for the claim. The leader supplies these requirements even when the pinned specialist omits them. For every change, classify user impact and justify a negative verdict. For repairs, include the [replay instructions](product-evidence.md#hand-off-a-bug-replay) and assign paired app screenshots or recordings for every user-perceptible symptom. Confirm the authorized PR media route before editing. If investigation reveals a new impact, update the brief and obtain the matching baseline before implementation.
 
 ```text
 Read <absolute pi workspace>/.pi/skills/auto-maintain-<mode>-mode/SKILL.md directly. Use only that copy. Report its path and stop if it is unavailable.
@@ -34,10 +34,11 @@ Role: <investigate | implement | verify>. Follow only that section and the appli
 Goal and scope: <mode, area, bounded question or outcome, checkout, revision, relevant history, exclusions>.
 Writes: <assigned paths or none>. Experiments: <authorized test-only changes and separate paths or none>.
 Scratch: <managed work and retained evidence directories>. Tools: <absolute paths, isolation instructions and cleanup checks>. Stop by <absolute time>.
-Acceptance: <invariants, controls, inputs, baseline, prior replays, artifact locations and required evidence>.
+App: <user impact and rationale, platform, exact build, authorized data source, test login route if needed, user entry point, actions, expected visible result, state check, captures and role>. Use the real app and prefer authorized real data. Check secrets for a test account when needed. Keep credentials and private content out of evidence. Explain synthetic inputs, observed outcomes and gaps. Missing or failed app checks block acceptance.
+Acceptance: <tests, applicable TLA+/TLC checks, code review, invariants, controls, inputs, baseline, prior replays, artifact locations and required evidence>.
 Report: <role-specific evidence, assigned revision, results, and gaps>. Never claim another role’s observations as your own.
 Read only relevant pstack sources. Use their local methods within this role. Return requests for panels, other modes, and unrelated work to the leader.
-Keep all work on this VM. No destructive actions, external writes, or changes to permissions, scope, deadlines, acceptance criteria, or maintenance records.
+Keep all work on this VM. Use only the authorized test login and data operations in the brief. No destructive actions, other external writes, or changes to permissions, scope, deadlines, acceptance criteria, or maintenance records.
 These limits override broader playbook permissions. Never delegate, commit, publish, change host tooling, edit skills, change roles or modes, or expand scope.
 Use no_change for no worthwhile change, deferred for insufficient time or scope, and blocked for missing prerequisites. Never pass an unverified result.
 Investigators and verifiers must not edit the integration checkout. Use scratch for outputs or disposable copies. Report failures without fixing them.
@@ -55,10 +56,10 @@ A specialist's Evidence section describes the completed cycle. Copy only the app
 
 | Owner | Deliverable |
 | --- | --- |
-| Investigator | **Before** on the recorded parent SHA. Report scope, reproduction, expected and observed behavior, impact, proposed improvement, risk, cost, and verification method. For a coverage gap, include the producer trace or public contract. If nothing qualifies, report coverage and limits. |
+| Investigator | **Before** on the recorded parent SHA. Operate the running app and retain safe reproduction steps and captures. Report scope, reproduction, expected and observed behavior, impact, proposed improvement, risk, cost, and verification method. For a coverage gap, include the producer trace or public contract. If nothing qualifies, report coverage and limits. |
 | Implementer | Changes, affected paths, local checks and results, artifacts, remaining risks, and unfinished work. Local results cannot substitute for independent verification. |
-| Verifier | **After** on the frozen candidate. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
-| Leader | Match Before and After to the same scenario and revision pair. Check both specialist and product evidence before acceptance. Check that the verifier did not write any part of the change. Record [independent verification](run-tools.md#independent-verification) in the journal, store the comparison in Logseq and pass only approved evidence to the publisher. |
+| Verifier | **After** on the frozen candidate. Independently build and repeat each operation in the running app. Check visible results and side effects. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
+| Leader | Match Before and After to the same scenario and revision pair. Inspect the actual app captures first, then review the diff, tests, applicable model checks and other specialist evidence. Reject gaps and discrepancies. Check that the verifier did not write any part of the change. Record [independent verification](run-tools.md#independent-verification) in the journal, store the comparison in Logseq and pass only approved evidence to the publisher. |
 
 If investigation was skipped, reuse a matching baseline or assign a read-only baseline worker before edits. Keep executable regression recipes and their input hashes in retained evidence. The verifier runs applicable earlier recipes on the current frozen tree and records any changed assumption, drift or omission. Missing required evidence blocks acceptance. A changed parent requires a new baseline. A changed candidate requires a fresh verifier and new After evidence.
 

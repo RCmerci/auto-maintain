@@ -1,6 +1,6 @@
 ---
 name: auto-maintain-mode
-description: Lead a time-boxed repository maintenance run when the user requests autonomous upkeep for a duration. Coordinate proactive reviews across maintenance modes on Herdr VMs, record coverage in Logseq and publish verified changes as stacked GitHub PRs.
+description: Lead a time-boxed repository maintenance run when the user requests autonomous upkeep for a duration. Coordinate proactive reviews across maintenance modes on Herdr VMs, exercise each code change in the running app, record coverage in Logseq and publish verified changes as stacked GitHub PRs.
 ---
 
 # auto-maintain-mode
@@ -35,6 +35,8 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 1. Never carry unverified changes into the next cycle.
 2. Never start a cycle until every worker from the previous cycle has exited.
 3. Never retry a failed approach without new evidence or a revised hypothesis.
+4. Require [real app verification](references/product-evidence.md#exercise-the-running-app) for **every code change in every mode**. Use the affected web app, desktop app or simulator. Tests, applicable TLA+/TLC checks and code review remain required. None can replace performing the user operation and inspecting the result. Missing or failed app evidence blocks acceptance, publication and stack advancement. Only [verified prose-only diffs](references/run-tools.md#independent-verification) may omit app checks.
+5. [Match actual use](references/product-evidence.md#choose-data-and-access). Prefer authorized real data or a sanitized copy. When login is required, check `secrets` for a dedicated test account and use it through the normal sign-in flow. Keep sensitive data out of reports.
 
 ## Time budget
 
@@ -42,7 +44,7 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 - Plan roughly 20% of the total duration for discovery across modes, split between initial investigation and later gaps. This is a flexible wall-clock budget, including parallel work only once. [Record each investigation interval](references/run-tools.md#discovery-time) and check `plan.budget` after waits and recovery. Keep the wrap-up reserve intact. Spend less when further investigation has little value or urgent repairs require the time. Record material tradeoffs.
 - Check time before dispatch and after waits. Bound waits by the nearest worker, wrap-up, or run deadline. Budget for execution, verification, publication, and recovery before wrap-up.
 - On user stop or expiry, halt dispatch and stop writers. Limit remaining work to safe cleanup, reflection, and reporting. Disclose overruns.
-- Budget for dependency installation, clean builds, regression replays, disk space and cleanup. Check free space before fan-out. If space is tight, finish in-flight checks and reclaim disposable work before starting more. Defer work that cannot fit.
+- Budget for app setup, realistic fixtures, before and after interactions, dependency installation, clean builds, regression replays, disk space and cleanup. Check free space before fan-out. If space is tight, finish in-flight checks and reclaim disposable work before starting more. Defer work that cannot fit.
 - Use [managed task directories](references/run-tools.md#vm-tasks). Keep replays, evidence and recovery files outside disposable work. Reuse only verified immutable dependency or build inputs matching the lockfile, toolchain, platform and relevant sources. Give each build a private writable copy and rebuild the tested product from its assigned tree.
 
 ## Worker skills
@@ -79,11 +81,11 @@ Agree on early merges as part of publication planning. When asking about publica
 
 ## Implementation cycle
 
-Use the [role and reporting protocol](references/worker-protocol.md) for every specialist brief. In any mode, plan [product evidence](references/product-evidence.md) for every product defect repair or performance claim. If discovery reveals a defect, capture the baseline before editing.
+Use the [role and reporting protocol](references/worker-protocol.md) for every specialist brief. Plan [product evidence](references/product-evidence.md) before editing. Name the affected workflows, platforms, starting data and expected results. Confirm the parent app can run and capture the baseline.
 
 1. **Prepare.** Verify the stack tip. State one outcome, its product invariants and the earlier regression cases it may affect. Include only necessary caller, test, and documentation updates. Queue unrelated findings. If none qualifies, skip to Record and Release.
 2. **Execute.** Branch from the tip and checkpoint HEAD, index, working changes, and relevant untracked files. Assign an integration owner. Give fresh `implement` workers disjoint scopes or serialize writes.
-3. **Verify.** Stop writers and [freeze the candidate tree](references/candidate-tree.md). Review its entire diff against the parent for scope. A fresh read-only `verify` worker challenges the expected behavior, tests that snapshot and replays the relevant prior cases. Include newly reported regressions in this set. Any change invalidates the verdict. Record each writer and verifier identity and [link the passing verification](references/run-tools.md#independent-verification) to the selected item before publication.
+3. **Verify.** Stop writers and [freeze the candidate tree](references/candidate-tree.md). Review its entire diff against the parent for scope. A fresh read-only `verify` worker challenges the expected behavior, builds and operates the actual app from that snapshot, runs the applicable checks and replays relevant prior cases. Inspect the app evidence first. Withhold a passing verdict if any required workflow is unverified. Include newly reported regressions in this set. Any change invalidates the verdict. Record each writer and verifier identity and [link the passing verification](references/run-tools.md#independent-verification) to the selected item before publication.
 4. **Publish or recover.** Follow the stack protocol below. On any unaccepted change, stop writers and isolate the edits. Preserve user work. Halt if recovery cannot be verified.
 5. **Record.** Save the rationale, checkpoint location, changes, evidence, and outcome (`verified`, `no_change`, `rejected`, `deferred`, or `blocked`). Record `improved` only with the accepted proof key. Report `unpublished` improvements separately. Deduplicate backlog items.
 6. **Release.** Even on failure, release all cycle workers, confirm exits and account for their servers and files. Reclaim only verified disposable work after its last consumer exits. Record cleanup and retained evidence.
@@ -95,6 +97,7 @@ Use the [role and reporting protocol](references/worker-protocol.md) for every s
 - The first PR targets the original branch. Each subsequent PR targets the preceding PR's head branch and starts from its recorded head SHA.
 - Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
 - After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Follow the authorized publication plan for the push and one ready-for-review PR. Never force-push, merge, or deploy.
+- Every mode must classify user impact and explain any negative classification. For every user-perceptible change, require [paired Before and After app screenshots or screen recordings](references/product-evidence.md#deliver-to-github) in the PR body. Inspect both as a reviewer before advancing. [Record replacement links](references/run-tools.md#replace-comparison-links) if media expires. Enforce this across modes, including when a pinned specialist omits it.
 - Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
 - Record the base branch and SHA, intended head branch, candidate tree, frozen index tree, and verifier's tree ID in Logseq. Save the published tree ID, commit SHA, PR URL, and status.
 - On retry, inspect local commits, remote refs, and existing PRs for this branch pair. Reuse a matching PR or finish a partial publication without repeating completed steps.
@@ -130,4 +133,4 @@ Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a sc
 - Run `$reflect` once before finishing, including early stops. Review the transcript and cycle pages. Leave skill edits pending approval.
 - Report what was investigated and what improved, grouped by mode and area. Include discovery time spent against budget, meaningful no-change results, gaps, priority tradeoffs and the next questions. Store this summary in Logseq for the next run.
 - Save and verify a Chinese reflection on the last cycle page of this run. Include highest-value work, wasted effort, and next priorities.
-- Report elapsed time, verified improvements, evidence, Git status, deferred work, and stop reason. Link cycle pages and disclose incomplete checks, cleanup, or unsaved findings.
+- Lead with the app operations performed, platforms, observed outcomes, evidence links and coverage gaps. Report elapsed time, verified improvements, Git status, deferred work, and stop reason. Link cycle pages and disclose incomplete checks, cleanup, or unsaved findings.
