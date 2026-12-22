@@ -33,6 +33,17 @@ The [explicit URL takes precedence](skills/auto-maintain-mode/SKILL.md#target-re
 
 In the `Lambda RTC` graph, the leader writes cycle records and the final reflection in Chinese.
 
+### During a run
+
+Send either [chat command](skills/auto-maintain-mode/SKILL.md#in-run-chat-commands) in the same Codex conversation. The leader replies and immediately continues the current work.
+
+| Message | Effect |
+| --- | --- |
+| `progress` | Summarize time remaining, current work, verified results, PRs, blockers and what comes next. |
+| `steer <prompt>` | Prioritize the requested task in the next eligible cycle. For example, `steer Fix stale results after canceling a search.` |
+
+Requests are handled in arrival order. Mandatory stack repairs still come first. The original deadline and verification requirements stay in effect.
+
 ## How work is selected
 
 [Discovery](skills/auto-maintain-mode/references/discovery.md) starts with questions about real workflows. A lifecycle review can uncover invalid transitions, and a benchmark can show that a proposed optimization is unnecessary. Both count as investigations. The leader budgets roughly one fifth of the run for exploration, revisits neglected areas between changes and gives serious regressions and confirmed high-impact failures priority.

@@ -33,6 +33,7 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | Kind | Record |
 | --- | --- |
 | `phase`, `authorization` | Cycle, actual phase, deadline and any scoped decision |
+| `steer` | [User request](#steering) for the next eligible cycle |
 | `page`, `note` | Permanent [cycle binding and entries](#cycle-notes) |
 | `discovery_start`, `discovery_end` | [Discovery intervals](#discovery-time) |
 | `task`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
@@ -46,6 +47,28 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `triage` | [Review token and decision](#stack-inspection) |
 
 Every event needs a string `cycle` and a `kind`. Store only references to private artifacts. Never store credentials or copies of private source in the journal.
+
+## Steering
+
+For each `steer <prompt>` message, record one event under a stable key such as `01-steer-1`. Use the current or last started cycle (`00` before initial discovery). Remove secrets and reference private material by location. Pass the task as JSON data on stdin.
+
+```json
+{"kind":"steer","cycle":"01","prompt":"Fix the stale results shown after canceling a search."}
+```
+
+`plan.pending_steers` lists the key, receipt cycle and prompt in arrival order, including after recovery. Check it before choosing from `plan.queue`. Reading the plan leaves both lists intact. A request changes selection only once and grants no coverage. Use the ordinary opportunity status and priority for the underlying work.
+
+At dispatch in a later cycle, link the oldest pending key to the eligible, current-revision opportunity in the selection event. Reconcile this event with live tasks on recovery before retrying dispatch.
+
+```json
+{"kind":"phase","cycle":"02","phase":"selected","steer":"01-steer-1","item":"cancel-search"}
+```
+
+If the request must be deferred, record the reason instead. Both dispositions remove just that request from the pending list. Use a new event key for the disposition and reuse it on retry.
+
+```json
+{"kind":"phase","cycle":"02","phase":"deferred","steer":"01-steer-1","reason":"The required device is unavailable for the remainder of the run."}
+```
 
 ## Discovery time
 

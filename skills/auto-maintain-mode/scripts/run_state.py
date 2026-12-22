@@ -118,6 +118,7 @@ class RunState:
         self.pages = {}
         self.events = {}
         self.items = {}
+        self.pending_steers = {}
         self.decisions = {}
         self.review_holds = {}
         self.regressions = set()
@@ -184,6 +185,10 @@ class RunState:
             self.verify(key, event)
         elif kind == "opportunity":
             self.opportunity(event)
+        elif kind == "steer":
+            self.pending_steers[key] = dict(key=key, cycle=cycle, prompt=text_field(event, "prompt"))
+        elif kind == "phase" and "steer" in event:
+            self.resolve_steer(event)
         elif kind in ("discovery_start", "discovery_end"):
             self.discovery.record(key, event)
         else:
@@ -194,6 +199,20 @@ class RunState:
 
     def branch(self, cycle):
         return f"auto-maintain/{self.run['run_id']}/{cycle}"
+
+    def resolve_steer(self, event):
+        key = text_field(event, "steer")
+        require(key == next(iter(self.pending_steers), None), "Handle the oldest pending steer first")
+        if event["phase"] == "selected":
+            require(int(event["cycle"]) > int(self.pending_steers[key]["cycle"]),
+                    "Steering applies to a later cycle")
+            item = self.items[event["item"]]
+            require(item in self.eligible_items() and item["revision"] == self.tip,
+                    "Select an eligible opportunity at the current tip")
+        else:
+            require(event["phase"] == "deferred", "Select or defer the steer")
+            text_field(event, "reason")
+        del self.pending_steers[key]
 
     def publish(self, event):
         for field in ("parent", "head", "tree"):
@@ -322,19 +341,22 @@ class RunState:
     def holds(self):
         return sorted(self.regressions | self.review_holds.keys())
 
-    def plan(self, now):
+    def eligible_items(self):
         allowed = self.regressions.union(self.review_holds.values())
-        queue = []
         for key, item in self.items.items():
             if allowed and (None in allowed or key not in allowed):
                 continue
             if item["status"] in ("planned", "candidate"):
-                queue.append(dict(item, needs_recheck=item["revision"] != self.tip))
+                yield item
+
+    def plan(self, now):
+        queue = [dict(item, needs_recheck=item["revision"] != self.tip) for item in self.eligible_items()]
         rank(queue, self.items.values(), self.last_mode, self.last_area)
         gaps = [item for item in self.items.values() if item["status"] in ("blocked", "deferred")]
         unpublished = [item for item, ref in self.improvements.items()
                        if self.events[ref]["cycle"] not in self.prs]
         return dict(tip=self.tip, modes=self.modes, areas=self.areas, holds=self.holds,
+                    pending_steers=list(self.pending_steers.values()),
                     queue=queue, gaps=gaps, unpublished=unpublished, budget=self.discovery.budget(now))
 
 

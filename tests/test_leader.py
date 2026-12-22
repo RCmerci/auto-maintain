@@ -60,6 +60,52 @@ class LeaderTest(unittest.TestCase):
     def plan(self):
         return json.loads(self.call("plan", self.run))
 
+    def test_steering_survives_progress_checks_and_is_consumed_once(self):
+        self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
+        self.record("writer", "task", phase="implement", agent="writer")
+        original = self.plan()
+        for _ in range(2):
+            self.record("request", "steer", prompt="Check cancellation.\nReplay late results.")
+        self.record("second", "steer", prompt="Check startup latency.")
+        snapshot = (self.run / "run.json").read_bytes()
+        for _ in range(2):
+            plan = self.plan()
+            self.assertEqual(plan["queue"], original["queue"])
+            self.assertEqual(plan["pending_steers"], [
+                dict(key="request", cycle="01", prompt="Check cancellation.\nReplay late results."),
+                dict(key="second", cycle="01", prompt="Check startup latency."),
+            ])
+        self.assertEqual((self.run / "run.json").read_bytes(), snapshot)
+        self.opportunity("probe", "cancel", "bugfix", "search", "explore", "planned", cycle="02")
+        self.record("skip", "phase", cycle="02", phase="deferred", steer="second",
+                    reason="Out of order", success=False)
+        for _ in range(2):
+            self.record("dispatch", "phase", cycle="02", phase="selected", steer="request", item="cancel")
+        self.assertEqual([s["key"] for s in self.plan()["pending_steers"]], ["second"])
+        self.record("repeat", "phase", cycle="03", phase="selected", steer="request",
+                    item="cancel", success=False)
+        self.record("later", "phase", cycle="03", phase="deferred", steer="second",
+                    reason="The benchmark cannot finish before wrap-up.")
+        self.assertEqual(self.plan()["pending_steers"], [])
+
+    def test_steering_respects_cycle_boundaries_and_holds(self):
+        self.record("empty", "steer", prompt="  ", success=False)
+        self.record("request", "steer", prompt="Check cancellation.")
+        self.opportunity("probe", "cancel", "bugfix", "search", "explore", "planned")
+        selection = dict(phase="selected", steer="request", item="cancel")
+        self.record("early", "phase", **selection, success=False)
+        self.record("hold", "triage", token="review", decision="blocking")
+        self.record("blocked", "phase", cycle="02", **selection, success=False)
+        self.assertEqual(self.plan()["pending_steers"][0]["key"], "request")
+        self.record("clear", "triage", token="review", decision="dismissed",
+                    revision=BASE, evidence="Replay disproved the report.")
+        self.record("update", "refresh", base=HEAD, evidence="Upstream advanced.")
+        self.record("stale", "phase", cycle="02", **selection, success=False)
+        self.opportunity("recheck", "cancel", "bugfix", "search", "explore", "planned",
+                         cycle="02", revision=HEAD)
+        self.record("ready", "phase", cycle="02", **selection)
+        self.assertEqual(self.plan()["pending_steers"], [])
+
     def verify_item(self, target, cycle="01", proof_key="proof", **overrides):
         self.record("author"+cycle, "task", cycle=cycle, phase="implement", agent="writer")
         self.record("observer"+cycle, "task", cycle=cycle, phase="verify", agent="reader")

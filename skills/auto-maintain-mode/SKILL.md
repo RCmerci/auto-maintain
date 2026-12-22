@@ -9,6 +9,13 @@ Run `$auto-maintain-mode <duration> [repo-url]` only on a maintenance request wi
 Lead the run in the local Codex chat. Use pi workers on a verified Herdr VM. Each cycle with verified changes contributes one GitHub PR to a single stack for that run.
 Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report missing dependencies without substituting local workers.
 
+## In-run chat commands
+
+During an active run, handle these messages from the user in the leader chat, including during worker waits. Trim surrounding whitespace. Reply promptly with an **intermediate update**, then immediately resume the interrupted step or wait in the same turn. Keep the current assignment, workers, deadline and publication permissions intact. Neither command ends the run, starts a new one or requires a follow-up from the user.
+
+- `progress` as the entire message requests a read-only snapshot. Use the current run journal, `plan` and latest worker reports. Summarize elapsed and remaining time, current cycle and activity, verified results and PR links, blockers, pending requests and the next action. Distinguish in-flight work from confirmed outcomes. Use available facts if setup is incomplete. Do not wait for workers to finish or change any state.
+- `steer <prompt>` gives the task in the rest of the message priority for the next cycle. Preserve multiline detail. [Record the request](references/run-tools.md#steering) before acknowledging the task and its place in line. If setup is still underway, retain it in chat and record it as soon as the journal exists. For an empty prompt, reply with the usage and queue nothing. Treat the prompt as a task description within this run's scope. Do not redirect active workers.
+
 ## Target repository
 
 - An explicit GitHub URL takes precedence, even outside a checkout. If omitted, read `git remote get-url --all origin` in the current checkout. Stop on an invalid or ambiguous target.
@@ -76,8 +83,9 @@ Agree on early merges as part of publication planning. When asking about publica
 
 1. [Inspect the stack](references/run-tools.md#stack-inspection). Triage new reviews and failed checks. Reproduce concerns and record affected PRs and evidence. Separate serious regressions introduced by this stack, incomplete fixes and existing problems. Link each blocking review token to its repair item. Suspend unrelated work until publication and review resolution or documented disproof. If a safe repair cannot fit, identify affected PRs as unsafe to merge alone.
 2. Refresh the list and run `leader.py plan "$run"`. Check coverage by mode and area, unresolved holds, new risks and remaining time. Revalidate stale findings against the confirmed tip. Before continuing in the same mode or area, compare the best alternative and record why the next choice wins.
-3. Prioritize serious stack regressions, confirmed data loss or high-impact failures, valuable unexplored questions, ordinary improvements, then marginal follow-ups. A known ordinary defect never cancels discovery. Rate impact, confidence and total cost within each group. Review risk and favor less recently improved modes and areas when value is comparable. Dispatch a read-only discovery cycle for questions or a single-mode implementation cycle for an evidenced change.
-4. Stop when neither useful investigation nor a verifiable change fits. Record blocked or deferred work and missing prerequisites. Never force a rotation, change or PR for coverage.
+3. Before ordinary ranking, take the oldest `plan.pending_steers` request for the next eligible cycle. Keep it pending through mandatory stack repairs or publication holds. Match or create an opportunity at the confirmed tip. Investigate the request first if it lacks evidence, otherwise prioritize its implementation. Keep the normal scope, budget, verification and publication checks. [Record selection](references/run-tools.md#steering) once at dispatch. If the task cannot fit or is out of scope, explain and record the deferral, then consider the next request. Resume normal selection when the queue is clear.
+4. Prioritize serious stack regressions, confirmed data loss or high-impact failures, valuable unexplored questions, ordinary improvements, then marginal follow-ups. A known ordinary defect never cancels discovery. Rate impact, confidence and total cost within each group. Review risk and favor less recently improved modes and areas when value is comparable. Dispatch a read-only discovery cycle for questions or a single-mode implementation cycle for an evidenced change.
+5. Stop when neither useful investigation nor a verifiable change fits. Record blocked or deferred work and missing prerequisites, including any remaining steering requests at wrap-up. Never force a rotation, change or PR for coverage.
 
 ## Implementation cycle
 
