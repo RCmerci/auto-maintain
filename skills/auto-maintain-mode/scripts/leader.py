@@ -5,14 +5,15 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
-from run_state import RunState, context, note_text, require
+from run_state import RunState, context, note_text, require, text_field
 
 
 def save(path, state):
@@ -25,6 +26,52 @@ def save(path, state):
 
 def output(*args):
     return json.loads(subprocess.check_output(args, text=True, timeout=60))
+
+
+def check_app_evidence(state, event):
+    """Gate new acceptance and publication decisions on the verifier's app report."""
+    if event["kind"] == "verification":
+        proof = event
+    elif event["kind"] == "pr" or (event["kind"] == "opportunity" and event["status"] == "improved"):
+        ref = state.verified.get(event["cycle"])
+        require(ref is not None, "Record independent verification before publication")
+        proof = state.events[ref]
+    else:
+        return
+
+    if state.items[proof["item"]]["mode"] == "bugfix" or "user_perceptible" in proof:
+        require(type(proof.get("user_perceptible")) is bool, "Classify the bug's user impact")
+    if proof.get("user_perceptible"):
+        pair = proof.get("comparison")
+        require(isinstance(pair, dict) and pair.get("kind") in ("screenshots", "recordings"),
+                "Supply paired app screenshots or recordings")
+        require(text_field(pair, "before").strip() != text_field(pair, "after").strip(),
+                "Use distinct Before and After captures")
+        if event["kind"] == "pr":
+            urls = [urlsplit(text_field(event, side)) for side in ("before_url", "after_url")]
+            require(all(u.scheme == "https" and u.hostname and not u.username for u in urls)
+                    and urls[0] != urls[1], "Provide distinct reviewer links for both captures")
+
+    elif event["kind"] == "pr":
+        require("before_url" not in event and "after_url" not in event,
+                "Classify the comparison before publication")
+
+    if "prose_only" in proof:
+        require("app_checks" not in proof, "Choose one evidence scope")
+        text_field(proof, "prose_only")
+        return
+    checks = proof.get("app_checks")
+    require(isinstance(checks, list) and checks, "Missing app checks for the frozen tree")
+    for check in checks:
+        require(isinstance(check, dict) and check.get("verdict") == "pass",
+                "Every affected app operation must pass")
+        require(check.get("platform") in ("web", "desktop", "simulator", "device"),
+                "Identify the running app platform")
+        require(check.get("data") in ("real", "sanitized", "synthetic"), "Identify test data")
+        if check["data"] == "synthetic":
+            text_field(check, "reason")
+        for field in ("steps", "expected", "observed", "evidence"):
+            text_field(check, field)
 
 
 def write_cycle(state, key, apply):
@@ -95,9 +142,17 @@ def inspect_stack(state, resume=None):
         number = event["number"]
         branch = state.branch(cycle)
         base, parent = event["base"], event["parent"]
+        if "before_url" in event:
+            fields += ",body"
         pr = output("gh", "pr", "view", str(number), "--repo", repo, "--json", fields)
         commit = api("/git/commits/" + event["head"])
         errors = []
+        if "before_url" in event:
+            body = pr.get("body") or ""
+            labels = re.sub(r"https?://[^\s)]+", "", body)
+            for side in ("before", "after"):
+                if not re.search(rf"\b{side}\b", labels, re.I) or event[side + "_url"] not in body:
+                    errors.append(f"Missing {side} app comparison in the PR body")
         for field, expected, actual in [
             ("PR number", number, pr["number"]),
             ("PR base", base, pr["baseRefName"]),
@@ -180,6 +235,7 @@ def main():
             event = json.load(sys.stdin)
             if not state.apply(args.key, event):
                 return
+            check_app_evidence(state, event)
             if event["kind"] == "resume":
                 report = inspect_stack(state, resume=event)
                 require(not report["blocking"], f"Reconcile before resume: {report}")

@@ -10,6 +10,11 @@ LEADER = Path(__file__).resolve().parents[1] / "skills/auto-maintain-mode/script
 BASE, HEAD, TREE = (c * 40 for c in "abc")
 
 
+APP_CHECK = dict(platform="web", data="real", steps="Cancel a pending search",
+                 expected="No stale entries", observed="Results stayed empty",
+                 evidence="verify/cancel.mov", verdict="pass")
+
+
 class LeaderTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -55,18 +60,59 @@ class LeaderTest(unittest.TestCase):
     def plan(self):
         return json.loads(self.call("plan", self.run))
 
-    def verify_item(self, target, cycle="01", **overrides):
-        self.record("author", "task", cycle=cycle, phase="implement", agent="writer")
-        self.record("observer", "task", cycle=cycle, phase="verify", agent="reader")
+    def verify_item(self, target, cycle="01", proof_key="proof", **overrides):
+        self.record("author"+cycle, "task", cycle=cycle, phase="implement", agent="writer")
+        self.record("observer"+cycle, "task", cycle=cycle, phase="verify", agent="reader")
         event = dict(cycle=cycle, item=target, parent=BASE, candidate=TREE, verified=TREE,
-                     implementer="author", verifier="observer", verdict="pass", evidence="verify/report")
-        self.record("proof", "verification", **{**event, **overrides})
+                     implementer="author"+cycle, verifier="observer"+cycle, verdict="pass",
+                     evidence="verify/report", app_checks=[APP_CHECK], user_perceptible=False)
+        event.update(overrides)
+        if event["app_checks"] is None:
+            del event["app_checks"]
+        self.record(proof_key, "verification", **event)
+
+    def prepare_pr(self, cycle, parent):
+        item = "search" + cycle
+        self.opportunity(item, item, "simplify", "search", "normal", "candidate",
+                         cycle=cycle, revision=parent)
+        self.verify_item(item, cycle, parent=parent, proof_key="proof"+cycle)
+
+    def test_app_evidence_required_before_acceptance_and_publication(self):
+        self.opportunity("idea", "query", "testing", "search", "normal", "candidate")
+        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE,
+                    success=False)
+        for checks in (None, [], [dict(APP_CHECK, platform="cli")], [dict(APP_CHECK, steps=" ")],
+                       [dict(APP_CHECK, data="synthetic")], [dict(APP_CHECK, observed="")],
+                       [dict(APP_CHECK, evidence="")], [APP_CHECK, dict(APP_CHECK, verdict="fail")]):
+            self.verify_item("query", app_checks=checks, success=False)
+        self.verify_item("query", app_checks=[APP_CHECK, dict(APP_CHECK, platform="simulator",
+                         data="synthetic", reason="No real record triggers the boundary")])
+
+    def test_user_perceptible_fix_requires_paired_app_media(self):
+        self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
+        media = dict(kind="screenshots", before="parent.png", after="candidate.png")
+        self.verify_item("query", user_perceptible=None, success=False)
+        for pair in (None, dict(media, kind="logs"), dict(media, after=""),
+                     dict(media, after=media["before"])):
+            self.verify_item("query", user_perceptible=True, comparison=pair, success=False)
+        self.verify_item("query", user_perceptible=True, comparison=media)
+        pr = dict(number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.record("pr", "pr", **pr, success=False)
+        self.record("pr", "pr", **pr, before_url="parent.png", after_url="candidate.png", success=False)
+        self.record("pr", "pr", **pr, before_url="https://example.invalid/before.png",
+                    after_url="https://example.invalid/after.png")
+
+    def test_prose_only_requires_explicit_scope(self):
+        self.opportunity("idea", "guide", "docs", "guide", "normal", "candidate")
+        self.verify_item("guide", app_checks=None, prose_only=" ", success=False)
+        self.verify_item("guide", prose_only="Only README.md", success=False)
+        self.verify_item("guide", app_checks=None, prose_only="Only README.md spelling")
 
     def test_improved_requires_independent_verification_and_matching_publication(self):
         item = ("query", "performance", "search", "normal")
         self.opportunity("idea", *item, "candidate")
         self.opportunity("bad", *item, "improved", success=False)
-        for overrides in (dict(verifier="author"), dict(verified=BASE), dict(verdict="fail"),
+        for overrides in (dict(verifier="author01"), dict(verified=BASE), dict(verdict="fail"),
                           dict(item="other"), dict(parent=HEAD)):
             self.verify_item("query", success=False, **overrides)
         self.verify_item("query")
@@ -144,7 +190,9 @@ class LeaderTest(unittest.TestCase):
         self.assertEqual([o["item"] for o in self.plan()["queue"]], ["query"])
 
     def test_invalid_transitions_leave_saved_state_unchanged(self):
+        self.prepare_pr("01", BASE)
         self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.prepare_pr("02", HEAD)
         before = (self.run / "run.json").read_bytes()
         self.record("fresh", "refresh", base=TREE, evidence="changed", success=False)
         self.record("resume", "resume", number=6, base=TREE, evidence="irrelevant",
@@ -309,7 +357,11 @@ else:
         self.assertNotIn("#", self.root.joinpath("written").read_text())
 
     def test_stack_validation_and_new_review_triage(self):
-        self.record("publish", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
+        self.verify_item("query", user_perceptible=True,
+                         comparison=dict(kind="recordings", before="parent.mov", after="candidate.mov"))
+        links = dict(before_url="https://example.invalid/before.mov", after_url="https://example.invalid/after.mov")
+        self.record("publish", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE, **links)
         self.fake("gh", """
 args = sys.argv[1:]
 fixture = json.loads(Path("fixture").read_text())
@@ -331,6 +383,10 @@ else:
         def check(ok):
             (self.root / "fixture").write_text(json.dumps(fixture))
             return json.loads(self.call("check-stack", self.run, success=ok))
+        check(False)
+        pr["body"] = links["before_url"] + " " + links["after_url"]
+        check(False)
+        pr["body"] = f'Before: {links["before_url"]}\nAfter: {links["after_url"]}'
         check(True)
         self.opportunity("broken", "stop", "reliability", "import", "regression", "blocked",
                          revision=HEAD)
@@ -374,6 +430,7 @@ else:
         self.assertFalse(check(True)["upstream_moved"])
 
         new_head = "d" * 40
+        self.prepare_pr("02", HEAD)
         self.record("next", "pr", cycle="02", number=8, base="main", parent=HEAD,
                     head=new_head, tree=TREE)
         fixture["pr8"] = dict(pr, number=8, state="OPEN", headRefName="auto-maintain/demo/02",
@@ -384,6 +441,7 @@ else:
         check(True)
 
         tip = "e" * 40
+        self.prepare_pr("03", new_head)
         self.record("stacked", "pr", cycle="03", number=9, base="auto-maintain/demo/02",
                     parent=new_head, head=tip, tree=TREE)
         fixture["pr9"] = dict(fixture["pr8"], number=9, headRefName="auto-maintain/demo/03",

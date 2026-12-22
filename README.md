@@ -18,7 +18,7 @@ ln -s "$PWD/skills/auto-maintain-mode" "$skills_dir/"
 - The leader runs inside Herdr with `herdr`, `herdr-leader-mode`, `logseq-cli`, and `reflect`. The Logseq CLI needs access to the `Lambda RTC` graph.
 - A verified Herdr VM runs pi workers with an isolated checkout and `poteto-mode` including its `worker.md`. The VM publisher normally commits, pushes and opens PRs. If only the local Codex host has GitHub write access, [split publication](skills/auto-maintain-mode/SKILL.md#publication-plan) requires explicit user authorization. The VM still creates the commit.
 - Before discovery, Codex [pins the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub in a separate pi workspace for each run on each VM. Resuming a run reuses the recorded commit. The VM also needs the [pstack skills used by the selected mode](docs/worker-modes.md).
-- Every product fix or performance claim needs [product evidence](skills/auto-maintain-mode/references/product-evidence.md), regardless of the selected mode. Shared media needs an authorized upload destination accessible to reviewers.
+- For every code change, [exercise the affected operation in the running web app, desktop app or simulator](skills/auto-maintain-mode/references/product-evidence.md#exercise-the-running-app). Tests, applicable TLA+/TLC checks and review complement this mandatory check. Shared media needs an authorized upload destination accessible to reviewers.
 
 ## Run
 
