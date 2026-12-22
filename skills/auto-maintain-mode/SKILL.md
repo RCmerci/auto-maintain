@@ -35,7 +35,7 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 1. Never carry unverified changes into the next cycle.
 2. Never start a cycle until every worker from the previous cycle has exited.
 3. Never retry a failed approach without new evidence or a revised hypothesis.
-4. Require [real app verification](references/product-evidence.md#exercise-the-running-app) for **every code change in every mode**. Use the affected web app, desktop app or simulator. Tests, applicable TLA+/TLC checks and code review remain required. None can replace performing the user operation and inspecting the result. Missing or failed app evidence blocks acceptance, publication and stack advancement.
+4. Require [real app verification](references/product-evidence.md#exercise-the-running-app) for **every code change in every mode**. Use the affected web app, desktop app or simulator. Tests, applicable TLA+/TLC checks and code review remain required. None can replace performing the user operation and inspecting the result. Missing or failed app evidence blocks acceptance, publication and stack advancement. Only [verified prose-only diffs](references/run-tools.md#independent-verification) may omit app checks.
 5. [Match actual use](references/product-evidence.md#choose-data-and-access). Prefer authorized real data or a sanitized copy. When login is required, check `secrets` for a dedicated test account and use it through the normal sign-in flow. Keep sensitive data out of reports.
 
 ## Time budget
@@ -97,7 +97,7 @@ Use the [role and reporting protocol](references/worker-protocol.md) for every s
 - The first PR targets the original branch. Each subsequent PR targets the preceding PR's head branch and starts from its recorded head SHA.
 - Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
 - After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Follow the authorized publication plan for the push and one ready-for-review PR. Never force-push, merge, or deploy.
-- For every user-perceptible bug fix, require [paired Before and After app screenshots or screen recordings](references/product-evidence.md#deliver-to-github) in the PR body. Inspect both as a reviewer before advancing. Enforce this across modes, including when a pinned specialist omits it.
+- Every mode must classify user impact and explain any negative classification. For every user-perceptible change, require [paired Before and After app screenshots or screen recordings](references/product-evidence.md#deliver-to-github) in the PR body. Inspect both as a reviewer before advancing. [Record replacement links](references/run-tools.md#replace-comparison-links) if media expires. Enforce this across modes, including when a pinned specialist omits it.
 - Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
 - Record the base branch and SHA, intended head branch, candidate tree, frozen index tree, and verifier's tree ID in Logseq. Save the published tree ID, commit SHA, PR URL, and status.
 - On retry, inspect local commits, remote refs, and existing PRs for this branch pair. Reuse a matching PR or finish a partial publication without repeating completed steps.

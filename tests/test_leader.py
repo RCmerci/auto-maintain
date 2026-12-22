@@ -39,8 +39,8 @@ class LeaderTest(unittest.TestCase):
         script.write_text("#!/usr/bin/env python3\nimport sys,json\nfrom pathlib import Path\n" + body)
         script.chmod(0o700)
 
-    def record(self, key, kind, success=True, **data):
-        self.call("run-manifest", "record", self.run, key,
+    def record(self, key, kind, success=True, flags=(), **data):
+        self.call("run-manifest", "record", self.run, key, *flags,
                   data=dict({"kind": kind, "cycle": "01"}, **data), success=success)
 
     def test_recovery_is_idempotent_and_cannot_replace_context(self):
@@ -67,8 +67,11 @@ class LeaderTest(unittest.TestCase):
                      implementer="author"+cycle, verifier="observer"+cycle, verdict="pass",
                      evidence="verify/report", app_checks=[APP_CHECK], user_perceptible=False)
         event.update(overrides)
-        if event["app_checks"] is None:
-            del event["app_checks"]
+        if event.get("user_perceptible") is False:
+            event.setdefault("impact_reason", "Only internal scheduling changed.")
+        for field in ("app_checks", "user_perceptible"):
+            if event.get(field) is None:
+                del event[field]
         self.record(proof_key, "verification", **event)
 
     def prepare_pr(self, cycle, parent):
@@ -102,11 +105,59 @@ class LeaderTest(unittest.TestCase):
         self.record("pr", "pr", **pr, before_url="https://example.invalid/before.png",
                     after_url="https://example.invalid/after.png")
 
-    def test_prose_only_requires_explicit_scope(self):
+    def test_impact_is_required_outside_bugfix(self):
+        self.opportunity("idea", "startup", "state-machine", "feed", "regression", "candidate")
+        self.verify_item("startup", user_perceptible=None, success=False)
+        self.verify_item("startup", impact_reason="  ", success=False)
+        self.verify_item("startup", user_perceptible=True, success=False)
+        self.verify_item("startup", user_perceptible=True,
+                         comparison=dict(kind="screenshots", before="old.png", after="new.png"))
+
+    def test_prose_exemption_requires_the_frozen_git_diff(self):
         self.opportunity("idea", "guide", "docs", "guide", "normal", "candidate")
-        self.verify_item("guide", app_checks=None, prose_only=" ", success=False)
-        self.verify_item("guide", prose_only="Only README.md", success=False)
-        self.verify_item("guide", app_checks=None, prose_only="Only README.md spelling")
+        self.verify_item("guide", app_checks=None, prose_only="app/journal_time.ml", success=False)
+        self.verify_item("guide", app_checks=None, prose_only=["README.md"], success=False)
+
+    def test_check_prose_paths_on_the_frozen_tree(self):
+        repo = self.root / "candidate repo"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+        git("init", "-q")
+        (repo / "run.py").write_text("print(1)")
+        git("add", ".")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        self.run = self.root / "docs-run"
+        self.call("run-manifest", "init", self.run, data=dict(self.context, base=base))
+        self.opportunity("idea", "guide", "docs", "guide", "normal", "candidate", revision=base)
+        doc = repo / "README.md"
+        doc.write_text("Instructions")
+        git("add", ".")
+        docs = git("write-tree")
+        git("rm", "-q", "run.py")
+        mixed = git("write-tree")
+        git("update-index", "--chmod=+x", "README.md")
+        git("restore", "--staged", "run.py")
+        executable = git("write-tree")
+        link = repo / "link.md"
+        link.symlink_to("README.md")
+        git("add", "link.md")
+        git("update-index", "--chmod=-x", "README.md")
+        symlink = git("write-tree")
+        flags = ("--prose-repo", repo)
+        for tree, paths in [(mixed, ["README.md"]), (mixed, ["run.py", "README.md"]),
+                            (executable, ["README.md"]), (symlink, ["README.md", "link.md"]),
+                            (docs, ["other.md"]), (git("rev-parse", "HEAD^{tree}"), [])]:
+            self.verify_item("guide", parent=base, candidate=tree, verified=tree, app_checks=None,
+                             prose_only=paths, flags=flags, success=False)
+        self.verify_item("guide", parent=base, candidate=docs, verified=docs, app_checks=None,
+                         prose_only=["README.md"], flags=flags, impact_reason="README spelling only")
+        self.opportunity("done", "guide", "docs", "guide", "normal", "improved",
+                         revision=base, verification="proof")
 
     def test_improved_requires_independent_verification_and_matching_publication(self):
         item = ("query", "performance", "search", "normal")
@@ -356,10 +407,10 @@ else:
         self.call(*args, "--apply")
         self.assertNotIn("#", self.root.joinpath("written").read_text())
 
-    def test_stack_validation_and_new_review_triage(self):
+    def stack_fixture(self, kind="recordings"):
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
         self.verify_item("query", user_perceptible=True,
-                         comparison=dict(kind="recordings", before="parent.mov", after="candidate.mov"))
+                         comparison=dict(kind=kind, before="parent.mov", after="candidate.mov"))
         links = dict(before_url="https://example.invalid/before.mov", after_url="https://example.invalid/after.mov")
         self.record("publish", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE, **links)
         self.fake("gh", """
@@ -370,6 +421,8 @@ if args[:2] == ["pr", "view"]:
 else:
     assert args[0] == "api"
     endpoint = next(a for a in args if a.startswith("repos/"))
+    if endpoint == "repos/a/b/pulls/7":
+        assert "Accept: application/vnd.github.html+json" in args
     print(json.dumps(fixture[endpoint]))
 """)
         pr = dict(number=7, baseRefName="main", baseRefOid=BASE, headRefName="auto-maintain/demo/01",
@@ -380,6 +433,12 @@ else:
                    "repos/a/b/git/commits/"+HEAD:{"tree":{"sha":TREE},"parents":[{"sha":BASE}]},
                    "repos/a/b/pulls/7/comments":[[]], "repos/a/b/issues/7/comments":[[]],
                    "repos/a/b/pulls/7/reviews":[[]]}
+        fixture["repos/a/b/pulls/7"] = dict(number=7, head={"sha": HEAD}, body_html="")
+        return fixture, pr, links
+
+    def test_stack_validation_and_new_review_triage(self):
+        fixture, pr, links = self.stack_fixture()
+        rendered = fixture["repos/a/b/pulls/7"]
         def check(ok):
             (self.root / "fixture").write_text(json.dumps(fixture))
             return json.loads(self.call("check-stack", self.run, success=ok))
@@ -387,6 +446,7 @@ else:
         pr["body"] = links["before_url"] + " " + links["after_url"]
         check(False)
         pr["body"] = f'Before: {links["before_url"]}\nAfter: {links["after_url"]}'
+        rendered["body_html"] = f'<a href="{links["before_url"]}">Before</a><video src="{links["after_url"]}"></video> After'
         check(True)
         self.opportunity("broken", "stop", "reliability", "import", "regression", "blocked",
                          revision=HEAD)
@@ -452,3 +512,63 @@ else:
         check(True)
         fixture["pr9"]["baseRefOid"] = HEAD
         self.assertIn("stack parent moved", check(False)["prs"][-1]["errors"])
+
+    def test_only_rendered_exact_screenshots_count(self):
+        fixture, pr, links = self.stack_fixture("screenshots")
+        before, after = links["before_url"], links["after_url"]
+        pr["body"] = f"Before {before} After {after}"
+        good = (f'<p>Before / After</p><img src="https://camo.example/image" data-canonical-src="{before}">'
+                f'<img src="{after}">')
+        for html in (f'<!-- {good} -->', good.replace(after, after + ".removed"),
+                     good.replace("Before / After", ""), f'<pre>{good}</pre>',
+                     f'Before <a href="{before}">A</a> After <a href="{after}">B</a>',
+                     good.replace(f'src="{after}"', f'hidden src="{after}"'), good):
+            with self.subTest(html=html):
+                fixture["repos/a/b/pulls/7"]["body_html"] = html
+                (self.root / "fixture").write_text(json.dumps(fixture))
+                self.call("check-stack", self.run, success=html == good)
+
+    def test_recordings_require_visible_links_or_video_sources(self):
+        fixture, pr, links = self.stack_fixture()
+        a, b = links["before_url"], links["after_url"]
+        pr["body"] = f"Before {a} After {b}"
+        valid = f'<a href="{a}">watch</a><video controls><source src="{b}"></video>'
+        for media in (valid.replace("watch", ""), valid.replace("video", "picture"),
+                      valid.replace("watch", "<span hidden>watch</span>"), valid):
+            with self.subTest(media=media):
+                fixture["repos/a/b/pulls/7"]["body_html"] = "Before / After " + media
+                (self.root / "fixture").write_text(json.dumps(fixture))
+                self.call("check-stack", self.run, success=media == valid)
+
+    def test_new_media_must_match_the_published_pr_and_supersede_current_links(self):
+        fixture, pr, links = self.stack_fixture()
+        old, new = links["after_url"], "https://example.invalid/new.mov"
+        update = dict(number=7, previous="publish", reason="Replaced expired clip",
+                      evidence="verified/playback", before_url=links["before_url"], after_url=new)
+        rendered = fixture["repos/a/b/pulls/7"]
+        def show(url):
+            rendered["body_html"] = f'<a href="{links["before_url"]}">Before</a> <a href="{url}">After</a>'
+            (self.root / "fixture").write_text(json.dumps(fixture))
+        show(old)
+        self.record("replace", "media_update", success=False, **update)
+        show(new)
+        for change in (dict(number=8), dict(cycle="02"), dict(previous="wrong"), dict(reason=""),
+                       dict(after_url="file:///clip"), dict(evidence="")):
+            self.record("replace", "media_update", success=False, **{**update, **change})
+        rendered["head"]["sha"] = BASE
+        show(new)
+        self.record("replace", "media_update", success=False, **update)
+        rendered["head"]["sha"] = HEAD
+        show(new)
+        self.call("check-stack", self.run, success=False)
+        self.record("replace", "media_update", **update)
+        self.record("replace", "media_update", **update)
+        self.call("check-stack", self.run)
+        self.record("stale", "media_update", success=False, **update)
+        events = json.loads(self.call("run-manifest", "show", self.run))["events"]
+        self.assertEqual(events["publish"]["after_url"], old)
+        self.assertEqual(events["replace"]["after_url"], new)
+        show(old)
+        self.call("check-stack", self.run, success=False)
+        self.record("restore", "media_update", **dict(update, previous="replace", after_url=old))
+        self.call("check-stack", self.run)

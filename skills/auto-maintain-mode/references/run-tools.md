@@ -39,7 +39,8 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `evidence`, `finding` | Parent, candidate, index, verified tree, artifacts, replay paths and hashes, affected PRs, diagnosis and remaining risk |
 | `opportunity` | [Investigation or candidate](#opportunities-and-coverage) with a stable item ID, mode, area, priority and evidence |
 | `verification` | [Accepted evidence](#independent-verification) for one candidate |
-| `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros |
+| `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros. Include both approved URLs for user-perceptible changes. |
+| `media_update` | [Replace comparison links](#replace-comparison-links) for an existing PR without rewriting its publication event |
 | `refresh` | New target SHA in `base` and baseline `evidence` before the first PR of a stack if the target advanced |
 | `resume` | Merged tip `number`, new target SHA in `base`, run-scoped `authorization` and inclusion `evidence` after reconciliation |
 | `triage` | [Review token and decision](#stack-inspection) |
@@ -93,14 +94,23 @@ Run `"$leader" plan "$run"` after [stack inspection](#stack-inspection) and befo
 
 Record every writer and the fresh verifier as separate `task` events with stable worker identities in `agent`. Use phases `implement` and `verify`. No writer in the cycle may verify. After comparing the actual reports against the frozen diff and acceptance criteria, record one passing `verification` before publication. Reference the integration writer and verifier by their task event keys. The candidate opportunity must still reference the current parent. Use a new cycle if an accepted tree needs changes. Reopening an item invalidates its previous proof for further acceptance and review resolution.
 
-Review [app evidence](product-evidence.md#exercise-the-running-app) first. Include one `app_checks` entry for each affected operation and platform on the verified tree. Use `web`, `desktop`, `simulator` or `device`. Record `data` as `real`, `sanitized` or `synthetic`. Synthetic inputs require a nonempty `reason`. The leader checks the report structure on submission. Inspect the underlying evidence personally and compare the observation with the expected result. Only a diff consisting entirely of prose may replace `app_checks` with a nonempty `prose_only` description of the reviewed paths. Mode names never grant exemptions.
+Review [app evidence](product-evidence.md#exercise-the-running-app) first. Include one `app_checks` entry for each affected operation and platform on the verified tree. Use `web`, `desktop`, `simulator` or `device`. Record `data` as `real`, `sanitized` or `synthetic`. Synthetic inputs require a nonempty `reason`. The leader checks the report structure on submission. Inspect the underlying evidence personally and compare the observation with the expected result.
 
-For `bugfix`, include a boolean `user_perceptible` in the verification and explain the classification in the report. Set it to true for any user-perceptible fix regardless of mode. In that case, include a `comparison` such as `{"kind":"screenshots","before":"parent/open.png","after":"candidate/open.png"}`. Use `recordings` for video pairs. The references identify the inspected private captures. After authorized publication record the two distinct HTTPS links in the `pr` event as `before_url` and `after_url`. The stack check looks for both labels and links in the PR body. Confirm playback, access, content and privacy separately.
+In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. A true verdict requires a `comparison` such as `{"kind":"screenshots","before":"parent/open.png","after":"candidate/open.png"}`. Use `recordings` for video pairs. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
+
+Only a reviewed prose-only diff may replace `app_checks` with `"prose_only":["README.md","docs/setup.rst"]`. List every changed path relative to the repository root. The leader reads the Git diff between the recorded parent and candidate tree, including deletions and both sides of renames. It accepts only regular, non-executable `.md` and `.rst` paths. Check the content manually. Run the app checks for executable examples, generated inputs or any change that affects the app, even inside a document.
+
+Use the verified VM and absolute checkout path from the run inventory. Keep these command arguments separate from worker reports. Only Git path and mode metadata leaves the VM. For a local Git checkout containing both objects, omit `--prose-vm`. A missing object or mismatched path list blocks the exemption.
+
+```sh
+"$leader" run-manifest record "$run" 03-proof --prose-vm "$vm" --prose-repo "$checkout" < prose-proof.json
+```
 
 For example, after recording task keys `02-writer` and `02-reader`, record the following as `02-proof`.
 
 ```json
 {"kind":"verification","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","candidate":"cccccccccccccccccccccccccccccccccccccccc","verified":"cccccccccccccccccccccccccccccccccccccccc","implementer":"02-writer","verifier":"02-reader","verdict":"pass","evidence":"02-search/evidence/replay",
+ "user_perceptible":true,"comparison":{"kind":"recordings","before":"02-search/parent.mov","after":"02-search/candidate.mov"},
  "app_checks":[{"platform":"desktop","data":"sanitized","steps":"Start a search in a populated workspace and cancel before completion","expected":"The old results stay cleared","observed":"The list remained empty after the request completed","evidence":"02-search/evidence/cancel.mov","verdict":"pass"}]}
 ```
 
@@ -110,7 +120,19 @@ Use the parent as `revision` when recording an improvement before publication. T
 {"kind":"opportunity","cycle":"02","item":"cancel-search","mode":"state-machine","area":"search","priority":"normal","status":"improved","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","verification":"02-proof","evidence":"02-search/evidence/replay"}
 ```
 
+## Replace comparison links
+
+If an attachment expires, the publisher rehosts the approved captures within the existing authorization and updates the original PR body. Verify content, privacy, playback and reviewer access again. Record a new `media_update` under a unique key. Set `previous` to the original publication key on the first update and the latest accepted update key thereafter. Provide both URLs even when only one changes.
+
+```json
+{"kind":"media_update","cycle":"02","number":42,"previous":"02-pr","reason":"Replaced an expired video link","evidence":"02-search/review/playback","before_url":"https://example.org/before.mov","after_url":"https://example.org/after-v2.mov"}
+```
+
+The leader checks the repository, PR number, recorded head and rendered comparison before saving. Failed updates leave the last accepted pair intact. Reuse an identical event key and payload after interruption. Never edit the journal, create a duplicate PR or replace the verified commit to repair media. Run `check-stack` again before continuing.
+
 ## Stack inspection
+
+For user-perceptible changes the leader reads the GitHub-rendered PR body. Include visible **Before** and **After** labels. Embed screenshots as images or publish recordings as links or video elements. Match the exact approved URLs, including query parameters. Hidden comments and code samples do not count. Manually confirm that reviewers can open both artifacts and see the intended comparison.
 
 Run `"$leader" check-stack "$run"` before selecting work, after recording a publication and at wrap-up. It uses read-only `gh` calls against the explicit host and repository. Compare the original target's live SHA with the tested base, review each parent and tree, and inspect the reported checks and review URLs. An empty check list or pending check is inconclusive. Target movement under an open stack requires the [upstream assessment](../SKILL.md#github-pr-stack). This inspection does not apply patches, grant approval or change GitHub.
 

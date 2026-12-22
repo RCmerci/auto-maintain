@@ -113,6 +113,7 @@ class RunState:
         self.discovery = Discovery(self.run)
         self.tip = self.baseline = self.run["base"]
         self.prs = {}
+        self.media = {}
         self.active = []
         self.pages = {}
         self.events = {}
@@ -140,6 +141,18 @@ class RunState:
         kind = event["kind"]
         if kind == "pr":
             self.publish(event)
+            if "before_url" in event:
+                self.media[cycle] = key
+        elif kind == "media_update":
+            previous = self.media.get(cycle)
+            require(previous and previous == event["previous"]
+                    and self.prs[cycle]["number"] == event["number"],
+                    "Update the latest media for the same published PR")
+            text_field(event, "reason")
+            text_field(event, "evidence")
+            require(any(event[field] != self.events[previous][field]
+                        for field in ("before_url", "after_url")), "No media changed")
+            self.media[cycle] = key
         elif kind in ("resume", "refresh"):
             oid(event["base"])
             text_field(event, "evidence")
