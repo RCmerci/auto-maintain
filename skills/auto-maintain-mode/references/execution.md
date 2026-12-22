@@ -1,0 +1,73 @@
+# Preflight and worker execution
+
+Set `tools` to the trusted leader scripts directory, `leader` to its `leader.py` and `run` to the private journal directory. On the VM use the separately verified helper directory. Use `umask 077`. Commands with JSON input read one object on stdin. Replace sample paths and identifiers with the observed values. Never paste a report into a shell.
+
+## Preflight
+
+| Command | Agent supplies | Observation |
+| --- | --- | --- |
+| `operations.py clock` | `duration` and optional absolute `started_at` | UTC start, deadline and wrap-up boundary |
+| `operations.py target` | An explicit `url` or checkout `repo`, optional `branch` | Host, canonical repository, numeric ID, target branch, full base and reported push permission |
+| `operations.py probe` | `repo`, `commands`, readable `paths`, optional `min_bytes` and target `context` | Command paths, versions, digests, space, identity, signing, fetch access, permissions, rules and separate attachment flags |
+| `operations.py deploy` or `remote-check` | Authorized SSH destination `vm` and canonical new or existing `directory` | Compared helper files and executable modes |
+| `operations.py install` or `inspect-tools` | Private local `directory` and, for inspection, the recorded `files` map as `expected` | Local installation or comparison |
+
+```sh
+printf '%s\n' '{"duration":"1h30m"}' | "$tools/operations.py" clock
+printf '%s\n' '{"url":"https://github.com/owner/repo"}' | "$tools/operations.py" target
+printf '%s\n' '{"repo":"/vm/checkout","commands":["git","gh","python3"],"paths":["/vm/checkout"],"min_bytes":1000000}' | "$tools/operations.py" probe
+```
+
+Use the same confirmed target on all hosts. Run probes only on known executables that accept `--version`. Supply `context` from the [journal](run-tools.md#leader-journal) to check remote access. Compare tool and environment observations with the recorded inventory on dispatch and recovery. A null field is unknown. The agent assesses missing prerequisites and selects a feasible authorized route. Never probe with a write.
+
+Prepare specialists separately using the [pinned workspace protocol](../SKILL.md#worker-skills). Install the VM helpers outside the checkout. Recheck the original deployment request before dispatch. Keep the Herdr capacity helper and leader files on the leader.
+
+```sh
+"$tools/operations.py" deploy < approved-vm.json
+"$tools/operations.py" remote-check < approved-vm.json
+```
+
+## Checkout
+
+Use `operations.py` on the VM with `repo` set to the absolute checkout root and `context` from the journal. Supply the expected `head` and current `branch` independently. Preserve an existing or divergent checkout.
+
+1. `inspect` reads identity, branch, head, index tree and dirty status. `lock` requires a clean baseline and creates a sibling lock with the run and checkout identity.
+2. `begin` adds `cycle` and a fresh external `output` directory. It checkpoints before creating `auto-maintain/<run_id>/<cycle>` at the expected parent. Inspect a pre-existing branch before deciding what to do. Discovery uses no branch.
+3. `checkpoint` takes `repo`, `output` and the full `include` list of non-ignored untracked files. It preserves HEAD, branch, index tree, both binary patches and included files. If unrelated files exist, stop and isolate the checkout.
+4. [Freeze](candidate-tree.md#freeze-before-verification), inspect the diff and run `audit` with `repo`, `parent`, `tree` and the complete `paths` list, including both ends of renames. The default expected mode is `100644`. Declare deviations in `modes` by path, including `deleted` or `160000`. For mode `160000`, include `gitlinks` mapping each submodule path to the approved full object ID in the audit and freeze. Supply `excluded_digests` for private media. Reuse the resulting `digest` to require the same full binary diff. Check the actual submodule inputs separately.
+5. `upstream` takes `repo`, `base`, `upstream` and `tip` with local Git objects. Inspect both changed-path sets, intersections, tree IDs and the non-publishing merge result. Run representative tests separately.
+6. `unlock` takes the confirmed `head`, `branch`, `tree`, `context`, `repo` and the non-null `release` object from [finish](run-tools.md#recovery-and-closeout). Recheck the latest journal key and live ownership first. Never remove a lock by name alone.
+
+## Worker lifecycle
+
+Create a [private task](run-tools.md#vm-tasks) first. The leader selects the role, specialist, resources, allowed paths, time and evidence obligations. Read [assignment guidance](worker-protocol.md#compose-the-brief). Use `worker brief` to preview, then `worker start` with the same explicit assignment on the leader.
+
+```json
+{
+  "task":"01-reader","cycle":"01","phase":"investigate","mode":"state-machine","item":"cancel-search",
+  "vm":"vm1","agent":"reader01","workspace_id":"w1",
+  "workspace":"/vm/run/worker-skills/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "directory":"/vm/run/tasks/01-reader","repo":"/vm/checkout","poteto":"/vm/skills/poteto-mode",
+  "helper":"/leader/herdr-leader-mode/scripts/worker.py",
+  "helper_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "deadline":"2027-01-01T13:25:00Z","paths":[],"leases":["vm1-fixture-search"],
+  "goal":"Trace cancellation while a request completes.",
+  "scope":"Read only. Use the assigned private fixture and tools under /vm/run/tools.",
+  "app":"Use the approved desktop test profile. Record the visible state after cancellation.",
+  "capture":"recordings","acceptance":"Report the trace, build, actual effects, limitations and private paths."
+}
+```
+
+```sh
+"$leader" worker "$run" brief < assignment.json
+"$leader" worker "$run" start < assignment.json
+"$leader" worker "$run" status < assignment.json
+"$leader" worker "$run" stop < assignment.json
+"$leader" worker "$run" cleanup < cleanup.json > clearance.json
+"$leader" worker "$run" release < released-task.json
+```
+
+- `baseline` and `publish` have no specialist. `investigate` needs an eligible item at the current revision. `implement` and `verify` need the matching checklist. Only implementers receive nonempty relative product `paths`. Express shared resources as exclusive `leases` with stable IDs. Give each verifier an independent identity. Captures are `none`, `screenshots` or `recordings` on an assigned app operation.
+- Start records intent before creating a pane, checks capacity through the named Herdr helper, verifies shell and agent identity and sends the brief once. The task key identifies the journal entry. Investigations record discovery intervals. A failed launch or lost acknowledgement requires inspection of the bound pane, worker inventory, prompt and journal before continuing.
+- Use `status` to archive the latest transcript. The leader reads reports and checks paths. Use `stop` only after reviewing the task and confirming it is ready to exit. Confirm exit and shell return.
+- Declare any other tasks whose work a new task consumes in `uses` at dispatch. For `cleanup`, pass the bound identity, observed empty `services` array and any additional task keys in `consumers`. Confirm exits and check all service inventories. Transfer the resulting `clearance` privately to the VM for [scratch release](run-tools.md#vm-tasks). Then pass the VM result as `receipt` alongside `task`, `cycle`, `agent`, `vm`, `directory` and `workspace` to `release`. This final operation records the release.

@@ -25,6 +25,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use `verification.py run` for the assigned clean setup and failure commands. Inspect the saved outputs to judge whether the diagnostic enables recovery.
+
 Return old and new command sequences, environment assumptions, observed exit statuses, and evidence that the original mistake is prevented or diagnosed.
 
 ## Skip when

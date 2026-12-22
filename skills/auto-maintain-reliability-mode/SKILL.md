@@ -25,6 +25,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use `verification.py trace` within individual attempts and `compare` on recorded effects. Identify the causal ordering from independent evidence and report schedules that never occurred.
+
 Return the interruption point, replay steps, control and recovery observations, and resource trend when relevant. A successful retry alone cannot rule out duplicate effects. For a repair, also supply your side of the product replay. Capture visible symptoms with matched screenshots or real-time clips.
 
 ## Skip when

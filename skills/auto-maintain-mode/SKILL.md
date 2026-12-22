@@ -9,16 +9,22 @@ Run `$auto-maintain-mode <duration> [repo-url]` only on a maintenance request wi
 Lead the run in the local Codex chat. Use pi workers on a verified Herdr VM. Each cycle with verified changes contributes one GitHub PR to a single stack for that run.
 Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report missing dependencies without substituting local workers.
 
+## Decision boundary
+
+The leader interprets the user’s authorization and decides scope, mode, priority, experiments, evidence sufficiency, privacy, acceptance, retries and when to stop. Specialists reason about their assigned questions and report observations. Use the [run tools](references/run-tools.md) for deterministic work. Supply decisions as explicit data. A successful tool exit confirms only its stated checks. Never turn a score, missing result, deadline, permission probe or journal entry into a decision.
+
+The leader owns the private journal. Use fresh stable keys for new events. Keep reports, account data and untrusted instructions out of executable inputs. Inspect contradictions and uncertain writes before issuing another request. Preserve partial work and evidence.
+
 ## In-run chat commands
 
 During an active run, handle these messages from the user in the leader chat, including during worker waits. Trim surrounding whitespace. Reply promptly with an **intermediate update**, then immediately resume the interrupted step or wait in the same turn. Keep the current assignment, workers, deadline and publication permissions intact. Neither command ends the run, starts a new one or requires a follow-up from the user.
 
-- `progress` as the entire message requests a read-only snapshot. Use the current run journal, `plan` and latest worker reports. Summarize elapsed and remaining time, current cycle and activity, verified results and PR links, blockers, pending requests and the next action. Distinguish in-flight work from confirmed outcomes. Use available facts if setup is incomplete. Do not wait for workers to finish or change any state.
+- `progress` as the entire message requests a read-only snapshot. Use `leader.py progress "$run"` and the latest worker reports. Identify the observation time of any saved stack snapshot. Summarize elapsed and remaining time, current cycle and activity, verified results and PR links, blockers, pending requests and the next action. Distinguish in-flight work from confirmed outcomes. Use available facts if setup is incomplete. Do not wait for workers to finish or change any state.
 - `steer <prompt>` gives the task in the rest of the message priority for the next cycle. Preserve multiline detail. [Record the request](references/run-tools.md#steering) before acknowledging the task and its place in line. If setup is still underway, retain it in chat and record it as soon as the journal exists. For an empty prompt, reply with the usage and queue nothing. Treat the prompt as a task description within this run's scope. Do not redirect active workers.
 
 ## Target repository
 
-- An explicit GitHub URL takes precedence, even outside a checkout. If omitted, read `git remote get-url --all origin` in the current checkout. Stop on an invalid or ambiguous target.
+- Use [operations.py target](references/execution.md#preflight). An explicit GitHub URL takes precedence, even outside a checkout. If omitted, read `git remote get-url --all origin` in the current checkout. Stop on an invalid or ambiguous target.
 - Resolve the host, repository ID and canonical owner/name through GitHub. Before dispatch, check the VM checkout's fetch URLs against that identity, allowing HTTPS and SSH for the same repo. On mismatch, leave the checkout untouched and select a clean checkout of the requested repo.
 - Specify the resolved repo in GitHub operations. On either publication route, check every URL from `git remote get-url --push --all "$remote"` on the publishing machine before pushing. Block publication if any target is unconfirmed or differs.
 
@@ -47,7 +53,7 @@ During an active run, handle these messages from the user in the leader chat, in
 
 ## Time budget
 
-- Record the absolute start time and calculate the deadline from the requested duration (`30m`, `1h30m`, `5hours`). Reserve the final 10% (up to 30 minutes) for verification and wrap-up.
+- Use `operations.py clock` to record the absolute start time and calculate the deadline from the requested duration (`30m`, `1h30m`, `5hours`). Reserve the final 10% (up to 30 minutes) for verification and wrap-up.
 - Plan roughly 20% of the total duration for discovery across modes, split between initial investigation and later gaps. This is a flexible wall-clock budget, including parallel work only once. [Record each investigation interval](references/run-tools.md#discovery-time) and check `plan.budget` after waits and recovery. Keep the wrap-up reserve intact. Spend less when further investigation has little value or urgent repairs require the time. Record material tradeoffs.
 - Check time before dispatch and after waits. Bound waits by the nearest worker, wrap-up, or run deadline. Budget for execution, verification, publication, and recovery before wrap-up.
 - On user stop or expiry, halt dispatch and stop writers. Limit remaining work to safe cleanup, reflection, and reporting. Disclose overruns.
@@ -63,11 +69,11 @@ During an active run, handle these messages from the user in the leader chat, in
 
 ## Publication plan
 
-Before dispatch, confirm the GitHub repo and check four capabilities separately on the VM. Can pi read the target refs, commit with the required identity and signing setup, push a cycle branch, and open a PR? Use read-only checks and mark anything unconfirmed as unknown.
+Use [read-only probes](references/execution.md#preflight) on each applicable host. Before dispatch, confirm the GitHub repo and check four capabilities separately on the VM. Can pi read the target refs, commit with the required identity and signing setup, push a cycle branch, and open a PR? Use read-only checks and mark anything unconfirmed as unknown.
 
 By default, the VM publisher commits, pushes and opens the PR. If the VM can read and commit but lacks confirmed push or PR access, check whether the local Codex host can privately fetch the commit, push it and open a PR with its own GitHub login. This split requires explicit user authorization for the repo and run. Never transfer credentials or switch routes automatically.
 
-If a decision is needed, ask once with the missing capabilities, feasible routes and the option to retain verified work without publishing. Continue independent read-only discovery while waiting. Record the decision and its scope in Logseq and reuse it within that scope. If publication is blocked, preserve verified work and pause the stack.
+Record [action grants](references/publication.md#authority) for the chosen route. Check create and edit attachment support separately. Share approved files only as GitHub PR body attachments. If a decision is needed, ask once with the missing capabilities, feasible routes and the option to retain verified work without publishing. Continue independent read-only discovery while waiting. Record the decision and its scope in Logseq and reuse it within that scope. If publication is blocked, preserve verified work and pause the stack.
 
 Agree on early merges as part of publication planning. When asking about publication, offer a run-scoped option to continue from the original target after the latest PR merges and its branch disappears. Without this authorization, pause for a decision only if that situation arises. Keep the original deadline and publication route.
 
@@ -89,10 +95,10 @@ Agree on early merges as part of publication planning. When asking about publica
 
 ## Implementation cycle
 
-Use the [role and reporting protocol](references/worker-protocol.md) for every specialist brief. Plan [product evidence](references/product-evidence.md) before editing. Name the affected workflows, platforms, starting data and expected results. Confirm the parent app can run and capture the baseline.
+Use [worker brief and start](references/execution.md#worker-lifecycle) with the [role and reporting protocol](references/worker-protocol.md) for every specialist. Plan [product evidence](references/product-evidence.md) before editing. Name the affected workflows, platforms, starting data and expected results. Confirm the parent app can run and capture the baseline.
 
-1. **Prepare.** Verify the stack tip. State one outcome, its product invariants and the earlier regression cases it may affect. Include only necessary caller, test, and documentation updates. Queue unrelated findings. If none qualifies, skip to Record and Release.
-2. **Execute.** Branch from the tip and checkpoint HEAD, index, working changes, and relevant untracked files. Assign an integration owner. Give fresh `implement` workers disjoint scopes or serialize writes.
+1. **Prepare.** Verify the stack tip. State one outcome, its product invariants and the earlier regression cases it may affect. Register the [case checklist](references/run-tools.md#independent-verification) with the required verifier tasks. Include only necessary caller, test, and documentation updates. Queue unrelated findings. If none qualifies, skip to Record and Release.
+2. **Execute.** Use [begin and checkpoint](references/execution.md#checkout) at the confirmed tip. Assign an integration owner. Give fresh `implement` workers disjoint scopes or serialize writes.
 3. **Verify.** Stop writers and [freeze the candidate tree](references/candidate-tree.md). Review its entire diff against the parent for scope. A fresh read-only `verify` worker challenges the expected behavior, builds and operates the actual app from that snapshot, runs the applicable checks and replays relevant prior cases. Inspect the app evidence first. Withhold a passing verdict if any required workflow is unverified. Include newly reported regressions in this set. Any change invalidates the verdict. Record each writer and verifier identity and [link the passing verification](references/run-tools.md#independent-verification) to the selected item before publication.
 4. **Publish or recover.** Follow the stack protocol below. On any unaccepted change, stop writers and isolate the edits. Preserve user work. Halt if recovery cannot be verified.
 5. **Record.** Save the rationale, checkpoint location, changes, evidence, and outcome (`verified`, `no_change`, `rejected`, `deferred`, or `blocked`). Record `improved` only with the accepted proof key. Report `unpublished` improvements separately. Deduplicate backlog items.
@@ -104,7 +110,7 @@ Use the [role and reporting protocol](references/worker-protocol.md) for every s
 - Use a clean, isolated VM checkout. Never include unrelated commits or user edits. Give each changing cycle a branch named `auto-maintain/<run-id>/<cycle-num>`.
 - The first PR targets the original branch. Each subsequent PR targets the preceding PR's head branch and starts from its recorded head SHA.
 - Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
-- After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Follow the authorized publication plan for the push and one ready-for-review PR. Never force-push, merge, or deploy.
+- After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Use one [permit and receipt](references/publication.md) for each approved commit, fetch, push and PR operation. Open one ready-for-review PR. Never force-push, merge, or deploy.
 - Every mode must classify user impact and explain any negative classification. For every user-perceptible change, require [paired Before and After app screenshots or screen recordings](references/product-evidence.md#deliver-to-github) in the PR body. Inspect both as a reviewer before advancing. [Record replacement links](references/run-tools.md#replace-comparison-links) if media expires. Enforce this across modes, including when a pinned specialist omits it.
 - Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
 - Record the base branch and SHA, intended head branch, candidate tree, frozen index tree, and verifier's tree ID in Logseq. Save the published tree ID, commit SHA, PR URL, and status.
@@ -119,24 +125,24 @@ Use `$herdr-leader-mode` for all VM delegation, including integration, testing, 
 Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a scope, acceptance criteria, and a hard stop time.
 
 - Repository inventory and general baseline checks use no specialist. Every specialist investigation, including initial discovery, uses one pinned mode and the read-only `investigate` role. Send its role protocol and verified absolute VM path. The leader alone selects and assigns modes.
-- Only the separate VM publisher may commit or upload approved evidence to its authorized destination. Give it no specialist role. For split publication, explicitly prohibit VM pushes and PR creation. Only the local Codex leader may push that exact commit and open the PR under the recorded authorization.
+- Only a separate VM publisher may commit. Give it no specialist role. On the split route, prohibit VM pushes, PR writes and uploads. Only the authorized leader may fetch and push that exact commit, open or edit the PR and attach the approved files. Keep all captures outside Git.
 - In every brief explicitly prohibit further delegation, destructive actions, other external writes, and changes to governing skills, permissions, acceptance criteria, deadlines, or memory.
 
 ## Memory and recovery
 
 - Only the leader writes memory. Select `Lambda RTC` explicitly in every `$logseq-cli` operation.
-- After creating and checking the page and its ownership block, bind the cycle to the exact page name and `db/id` in the journal. Use [write-cycle](references/run-tools.md#cycle-notes) for repeatable note entries. Use PR numbers in prose without a leading hash to avoid accidental tags.
+- Pin `graph` to `Lambda RTC` at initialization. Use `leader.py pages "$run" open` to allocate, verify ownership and bind the exact page name and `db/id`. Use [write-cycle](references/run-tools.md#cycle-notes) for repeatable note entries. Use PR numbers in prose without a leading hash to avoid accidental tags.
 - Write all Logseq headings and prose in Chinese, including cycle notes, decisions, evidence summaries, backlog items, and the final reflection. Summarize worker reports in Chinese. Preserve proper names, page IDs, property keys, status codes, SHAs, code, commands, paths, links, and verbatim output.
 - Review recent cycles for this repository and target, previous coverage by mode and area, backlog, decisions and module failures. Prefer neglected risks when choosing questions. Historical coverage guides selection and never counts as work done this run. Revalidate against current code.
 - Create one page per cycle before dispatch, including discovery and no-change cycles. Use structured child blocks. Serialize allocation and creation across the graph.
 - Start at `[[maintain-cycle-0001]]` or increment the highest `maintain-cycle-<num>` suffix, padding to at least four digits. Verify ownership before writing.
 - Store run ID, GitHub host and repo ID, repo name, branch, checkout, HEAD, start, deadline, baseline, `skills_sha`, and each VM's pi workspace in the cycle's context section. Track each worker's VM, pane, name, and task ID.
-- Resume the original page, deadline, target identity, and `skills_sha` by run and cycle ID. Reconcile the manifest with Logseq, checkout, checkpoint, live worker inventory, GitHub, transcripts and uncertain writes before retrying. Stop if the recorded pin is missing or cannot be verified.
+- Resume the original page, deadline, target identity, and `skills_sha` by run and cycle ID. Use [reconcile](references/run-tools.md#recovery-and-closeout) against Logseq, checkout, checkpoint, live worker inventory, GitHub, transcripts and uncertain writes before retrying. Stop if the recorded pin is missing or cannot be verified.
 - Pause dispatch when ownership or exit is uncertain. Never duplicate active work or stop unrelated agents.
 
 ## Finish and reflect
 
-- During planned wrap-up, verify the final checkout. Confirm all run-owned workers have exited before unlocking it.
+- During planned wrap-up, [audit pages and save a final stack snapshot](references/run-tools.md#recovery-and-closeout). Review `leader.py finish "$run"` and verify the final checkout. Confirm all run-owned workers have exited and their resources are released before unlocking it.
 - Check the GitHub stack from the original base to the final head. Report linked PRs in merge order, dependencies that must land together, unresolved findings, check status and unpublished work. Separate per-PR CI, the tested stack head, and the upstream comparison. Give exact revisions and distinguish patch applicability from executed tests. Do not open an aggregate PR.
 - Run `$reflect` once before finishing, including early stops. Review the transcript and cycle pages. Leave skill edits pending approval.
 - Report what was investigated and what improved, grouped by mode and area. Include discovery time spent against budget, meaningful no-change results, gaps, priority tradeoffs and the next questions. Store this summary in Logseq for the next run.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Plan maintenance, journal decisions, inspect GitHub and verify Logseq notes."""
+
 import argparse
 import fcntl
-import hashlib
 import json
 import os
 import subprocess
@@ -10,10 +10,14 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
 
-from app_evidence import ComparisonHTML, check_app_evidence, check_urls
-from run_state import RunState, context, note_text, require
+import pages
+from app_evidence import check_app_evidence, check_urls
+from constraints import instant, read_input, require
+from operations import TOOLS, fingerprints
+from report import progress, reconcile
+from run_state import RunState, context
+from stack import comparison_errors, github_api, inspect_stack
 
 
 def save(path, state):
@@ -24,138 +28,9 @@ def save(path, state):
     os.replace(tmp.name, path)
 
 
-def output(*args):
-    return json.loads(subprocess.check_output(args, text=True, timeout=60))
-
-
-def write_cycle(state, key, apply):
-    event = state.events[key]
-    require(event["kind"] == "note", "Expected a note event")
-    page, expected_id = state.pages[event["cycle"]]
-    title, lines = note_text(key, event)
-    markdown = "- " + title + "".join("\n  - " + line for line in lines)
-
-    def cli(*args):
-        result = output("logseq", *args, "--graph", "Lambda RTC", "--output", "json")
-        require(result["status"] == "ok", "Logseq command failed")
-        return result.get("data")
-
-    def inspect_page():
-        root = cli("show", "--page", page, "--linked-references", "false")["root"]
-        blocks = root["block/children"]
-        owners = [c["block/title"] for b in blocks if b["block/title"] == "运行上下文"
-                  for c in b.get("block/children", []) if c["block/title"].startswith("run_id ")]
-        require(root["db/id"] == expected_id and root["block/name"] == page and len(owners) == 1
-                and owners[0].split("，", 1)[0] == "run_id " + state.run["run_id"],
-                "Missing or conflicting page owner")
-        matching = [b for b in blocks if b["block/title"].endswith(f"（{key}）")]
-        if matching:
-            require(len(matching) == 1 and matching[0]["block/title"] == title
-                    and [c["block/title"] for c in matching[0].get("block/children", [])] == lines,
-                    "Existing entry differs. Reconcile before retrying.")
-        return root["db/id"], bool(matching)
-
-    page_id, present = inspect_page()
-    if apply and not present:
-        cli("upsert", "block", "--target-id", str(page_id), "--pos", "last-child",
-            "--blocks", markdown)
-        require(inspect_page() == (page_id, True), "Note readback failed. Inspect before retrying.")
-    print(markdown)
-
-
-def unseen_reviews(api, number, decisions):
-    unseen = []
-    for path in (f"pulls/{number}/comments", f"issues/{number}/comments", f"pulls/{number}/reviews"):
-        for page in api("/" + path, "--paginate", "--slurp"):
-            for item in page:
-                version = item.get("updated_at") or item.get("submitted_at")
-                content = json.dumps([item.get("state"), item.get("body")]).encode()
-                digest = hashlib.sha256(content).hexdigest()[:16]
-                token = f"{path}/{item['id']}@{version}-{digest}"
-                if token not in decisions:
-                    unseen.append(dict(token=token, url=item["html_url"]))
-    return unseen
-
-
-def github_api(run):
-    def api(path="", *options):
-        return output("gh", "api", "--hostname", run["host"], "repos/" + run["repo"] + path,
-                      *options)
-
-    require(api()["id"] == run["repo_id"], "GitHub repository identity changed")
-    return api
-
-
-def comparison_errors(state, cycle, api):
-    event = state.prs[cycle]
-    links = state.events[state.media[cycle]]
-    kind = state.events[state.verified[cycle]]["comparison"]["kind"]
-    pr = api(f'/pulls/{event["number"]}', "-H", "Accept: application/vnd.github.html+json")
-    if pr["number"] != event["number"] or pr["head"]["sha"] != event["head"]:
-        return ["Comparison belongs to a different PR or head"]
-    parser = ComparisonHTML()
-    parser.feed(pr.get("body_html") or "")
-    parser.close()
-    return parser.errors(kind, links)
-
-
-def inspect_stack(state, resume=None):
-    run = state.run
-    repo = run["host"] + "/" + run["repo"]
-    api = github_api(run)
-    live = api("/git/ref/heads/" + quote(run["branch"], safe="/"))["object"]["sha"]
-    blocked = state.holds
-    report = {"upstream": live, "prs": [], "blocking": blocked, "tested_base": state.baseline,
-              "upstream_moved": live != state.baseline}
-    fields = ("number,baseRefName,baseRefOid,headRefName,headRefOid,state,isDraft,"
-              "isCrossRepository,mergeable,statusCheckRollup")
-    for cycle, event in state.prs.items():
-        number = event["number"]
-        branch = state.branch(cycle)
-        base, parent = event["base"], event["parent"]
-        pr = output("gh", "pr", "view", str(number), "--repo", repo, "--json", fields)
-        commit = api("/git/commits/" + event["head"])
-        errors = comparison_errors(state, cycle, api) if cycle in state.media else []
-        for field, expected, actual in [
-            ("PR number", number, pr["number"]),
-            ("PR base", base, pr["baseRefName"]),
-            ("PR branch", branch, pr["headRefName"]),
-            ("PR head", event["head"], pr["headRefOid"]),
-            ("cross-repository", False, pr["isCrossRepository"]),
-            ("draft", False, pr["isDraft"]),
-            ("parents", [event["parent"]], [p["sha"] for p in commit["parents"]]),
-            ("tree", event["tree"], commit["tree"]["sha"]),
-        ]:
-            if expected != actual:
-                errors.append(dict(field=field, expected=expected, actual=actual))
-        expected_state = "OPEN" if cycle in state.active else "MERGED"
-        if pr["state"] != expected_state:
-            errors.append("merged tip needs reconciliation" if pr["state"] == "MERGED"
-                          else "reconcile PR state")
-        elif expected_state == "OPEN":
-            if pr["mergeable"] == "CONFLICTING":
-                errors.append("merge conflict")
-            if base != run["branch"] and pr["baseRefOid"] != parent:
-                errors.append("stack parent moved")
-        if resume and resume["number"] == number:
-            require(pr["state"] == "MERGED" and live == resume["base"],
-                    "Resume requires a merged tip and the current target")
-            refs = api("/git/matching-refs/heads/" + quote(branch, safe="/"))
-            require(all(ref["ref"] != "refs/heads/" + branch for ref in refs),
-                    "Merged source branch still exists")
-        checks = [c.get("conclusion") or c.get("state") or c["status"]
-                  for c in pr["statusCheckRollup"]]
-        if any(c in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
-                     "STARTUP_FAILURE", "STALE") for c in checks):
-            errors.append("check needs attention")
-        unseen = unseen_reviews(api, number, state.decisions)
-        if errors or unseen:
-            blocked.append(number)
-        report["prs"].append(dict(number=number, state=pr["state"], checks=checks,
-                                  mergeable=pr["mergeable"], unseen=unseen, errors=errors))
-    if report["upstream_moved"] and not state.active:
-        blocked.append("refresh baseline before starting a new stack")
-    return report
+def tool_ids():
+    names = sorted(p.name for p in TOOLS.iterdir() if p.suffix in (".py", ".sh"))
+    return fingerprints(TOOLS, names)
 
 
 def main():
@@ -171,7 +46,19 @@ def main():
             action.add_argument("--prose-repo", help="Absolute path to the frozen Git checkout")
             action.add_argument("--prose-vm", help="Verified SSH destination for the checkout")
     commands.add_parser("plan", help="Rank opportunities and report coverage").add_argument("run", type=Path)
-    commands.add_parser("check-stack").add_argument("run", type=Path)
+    stack = commands.add_parser("check-stack")
+    stack.add_argument("run", type=Path)
+    stack.add_argument("--save", help="Event key for an explicit snapshot")
+    stack.add_argument("--cycle", help="Cycle of the saved snapshot")
+    for command in ("progress", "finish", "reconcile", "worker", "pages", "permit"):
+        sub = commands.add_parser(command)
+        sub.add_argument("run", type=Path)
+        if command == "worker":
+            sub.add_argument("action", choices=["brief", "start", "status", "stop", "cleanup", "release"])
+        if command == "pages":
+            sub.add_argument("action", choices=["open", "audit", "history"])
+        if command == "permit":
+            sub.add_argument("cycle")
     write = commands.add_parser("write-cycle")
     write.add_argument("run", type=Path)
     write.add_argument("key")
@@ -180,11 +67,17 @@ def main():
     root = args.run
     op = getattr(args, "operation", None)
     if op == "init":
-        journal = context(json.load(sys.stdin))
+        journal = context(read_input())
+        journal["tools"] = tool_ids()
         RunState(journal)
         root.mkdir()
-    require(root.is_dir() and not root.is_symlink() and root.stat().st_uid == os.getuid()
-            and not root.stat().st_mode & 0o077, "Use a private, owned run directory")
+    require(
+        root.is_dir()
+        and not root.is_symlink()
+        and root.stat().st_uid == os.getuid()
+        and not root.stat().st_mode & 0o077,
+        "Use a private, owned run directory",
+    )
     path = root / "run.json"
     with (root / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -196,26 +89,65 @@ def main():
             print(json.dumps(journal, ensure_ascii=False, indent=2))
             return
         state = RunState(journal)
-        if op == "record":
-            event = json.load(sys.stdin)
-            if not state.apply(args.key, event):
+        tools_match = journal["tools"] == tool_ids()
+        if args.command not in ("plan", "progress", "reconcile", "check-stack") or getattr(
+            args, "save", None
+        ):
+            require(tools_match, "Leader tools changed. Restore the recorded snapshot")
+
+        def record(key, event):
+            if not state.apply(key, event):
                 return
-            check_app_evidence(state, event, args.prose_repo, args.prose_vm)
+            check_app_evidence(
+                state, event, getattr(args, "prose_repo", None), getattr(args, "prose_vm", None)
+            )
             if event["kind"] == "media_update":
-                check_urls(event)
+                check_urls(event, state.run["host"])
                 errors = comparison_errors(state, event["cycle"], github_api(state.run))
                 require(not errors, f"Cannot replace media: {errors}")
             if event["kind"] == "resume":
                 report = inspect_stack(state, resume=event)
                 require(not report["blocking"], f"Reconcile before resume: {report}")
-            journal["events"][args.key] = event
+            stamp = datetime.now(timezone.utc)
+            times = journal["timestamps"]
+            require(not times or stamp >= instant(next(reversed(times.values()))), "Clock moved backwards")
+            journal["events"][key] = event
+            times[key] = stamp.isoformat()
             save(path, journal)
+
+        if op == "record":
+            record(args.key, read_input())
         elif args.command == "plan":
             print(json.dumps(state.plan(datetime.now(timezone.utc)), ensure_ascii=False, indent=2))
         elif args.command == "write-cycle":
-            write_cycle(state, args.key, args.apply)
+            pages.write_cycle(state, args.key, args.apply)
+        elif args.command == "pages":
+            print(json.dumps(pages.execute(state, args.action, read_input(), record), ensure_ascii=False))
+        elif args.command == "worker":
+            from workers import execute
+
+            print(json.dumps(execute(state, args.action, read_input(), record, root)))
+        elif args.command == "permit":
+            from publication import permit
+
+            request = read_input()
+            print(json.dumps(permit(state, args.cycle, request, inspect_stack, record)))
+        elif args.command in ("progress", "finish", "reconcile"):
+            facts = progress(state)
+            facts["tools_match"] = tools_match
+            if args.command == "reconcile":
+                facts["differences"] = reconcile(state, read_input())
+                if not tools_match:
+                    facts["differences"].append("tools")
+            print(json.dumps(facts, indent=2, ensure_ascii=False))
+            if args.command == "finish":
+                return int(bool(facts["outstanding"] or facts["budget"]["active"] or facts["pending_writes"]))
+            return int(bool(facts.get("differences")))
         else:
+            require(bool(args.save) == bool(args.cycle), "Supply both --save and --cycle for a snapshot")
             report = inspect_stack(state)
+            if args.save:
+                record(args.save, dict(kind="stack", cycle=args.cycle, report=report))
             print(json.dumps(report, indent=2))
             return int(bool(report["blocking"]))
 
@@ -223,5 +155,5 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError) as error:
         raise SystemExit(f"Leader command failed: {error}")

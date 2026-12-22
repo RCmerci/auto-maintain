@@ -5,7 +5,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 LEADER = Path(__file__).resolve().parents[1] / "skills/auto-maintain-mode/scripts/leader.py"
 BASE, HEAD, TREE = (c * 40 for c in "abc")
 
@@ -21,7 +20,7 @@ class LeaderTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.run = self.root / "run"
-        self.context = dict(run_id="demo", host="github.com", repo="a/b", repo_id=42,
+        self.context = dict(run_id="demo", graph="Lambda RTC", host="github.com", repo="a/b", repo_id=42,
                             branch="main", base=BASE, skills_sha=BASE, started_at="2026-01-01T11:00:00Z",
                             deadline="2026-01-01T12:00:00Z", authorization="VM only")
         self.call("run-manifest", "init", self.run, data=self.context)
@@ -106,12 +105,59 @@ class LeaderTest(unittest.TestCase):
         self.record("ready", "phase", cycle="02", **selection)
         self.assertEqual(self.plan()["pending_steers"], [])
 
+    def assign(self, target, cycle="01", parent=BASE, tree=TREE, extra=None):
+        self.record(
+            "cases" + cycle,
+            "checklist",
+            cycle=cycle,
+            item=target,
+            parent=parent,
+            cases={"primary": "observer" + cycle, **(extra or {})},
+        )
+        self.record("author" + cycle, "task", cycle=cycle, phase="implement", agent="writer")
+        self.record(
+            "freeze" + cycle,
+            "freeze",
+            cycle=cycle,
+            item=target,
+            implementer="author" + cycle,
+            parent=parent,
+            tree=tree,
+            index=BASE,
+            paths=["source"],
+            digest="d" * 64,
+            evidence="frozen pack",
+        )
+        self.record("observer" + cycle, "task", cycle=cycle, phase="verify", agent="reader")
+        self.record(
+            "result" + cycle,
+            "result",
+            cycle=cycle,
+            case="primary",
+            task="observer" + cycle,
+            parent=parent,
+            tree=tree,
+            build="app-1",
+            evidence="log",
+            verdict="pass",
+        )
+
     def verify_item(self, target, cycle="01", proof_key="proof", **overrides):
-        self.record("author"+cycle, "task", cycle=cycle, phase="implement", agent="writer")
-        self.record("observer"+cycle, "task", cycle=cycle, phase="verify", agent="reader")
-        event = dict(cycle=cycle, item=target, parent=BASE, candidate=TREE, verified=TREE,
-                     implementer="author"+cycle, verifier="observer"+cycle, verdict="pass",
-                     evidence="verify/report", app_checks=[APP_CHECK], user_perceptible=False)
+        if not overrides.pop("assigned", False):
+            self.assign(target, cycle, overrides.pop("baseline", BASE), overrides.pop("observed_tree", TREE))
+        event = dict(
+            cycle=cycle,
+            item=target,
+            parent=BASE,
+            candidate=TREE,
+            verified=TREE,
+            implementer="author" + cycle,
+            verifier="observer" + cycle,
+            verdict="pass",
+            evidence="verify/report",
+            app_checks=[APP_CHECK],
+            user_perceptible=False,
+        )
         event.update(overrides)
         if event.get("user_perceptible") is False:
             event.setdefault("impact_reason", "Only internal scheduling changed.")
@@ -120,11 +166,37 @@ class LeaderTest(unittest.TestCase):
                 del event[field]
         self.record(proof_key, "verification", **event)
 
+    def publish(self, key, **data):
+        """Supply an observed creation receipt before accepting a simulated PR."""
+        cycle = data.get("cycle", "01")
+        request = key + "-create"
+        self.record(
+            request,
+            "intent",
+            cycle=cycle,
+            action="create",
+            fingerprint="f" * 64,
+            head=data["head"],
+            base=data["base"],
+        )
+        self.record(
+            request + "-receipt",
+            "receipt",
+            intent=request,
+            action="create",
+            fingerprint="f" * 64,
+            evidence="Test readback",
+            url=f"https://github.com/a/b/pull/{data['number']}",
+            **data,
+        )
+        self.record(key, "pr", **data)
+
     def prepare_pr(self, cycle, parent):
         item = "search" + cycle
-        self.opportunity(item, item, "simplify", "search", "normal", "candidate",
-                         cycle=cycle, revision=parent)
-        self.verify_item(item, cycle, parent=parent, proof_key="proof"+cycle)
+        self.opportunity(
+            item, item, "simplify", "search", "normal", "candidate", cycle=cycle, revision=parent
+        )
+        self.verify_item(item, cycle, parent=parent, baseline=parent, proof_key="proof" + cycle)
 
     def test_app_evidence_required_before_acceptance_and_publication(self):
         self.opportunity("idea", "query", "testing", "search", "normal", "candidate")
@@ -148,8 +220,8 @@ class LeaderTest(unittest.TestCase):
         pr = dict(number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         self.record("pr", "pr", **pr, success=False)
         self.record("pr", "pr", **pr, before_url="parent.png", after_url="candidate.png", success=False)
-        self.record("pr", "pr", **pr, before_url="https://example.invalid/before.png",
-                    after_url="https://example.invalid/after.png")
+        self.publish("pr", **pr, before_url="https://github.com/user-attachments/assets/before",
+                    after_url="https://github.com/user-attachments/assets/after")
 
     def test_impact_is_required_outside_bugfix(self):
         self.opportunity("idea", "startup", "state-machine", "feed", "regression", "candidate")
@@ -195,12 +267,13 @@ class LeaderTest(unittest.TestCase):
         git("update-index", "--chmod=-x", "README.md")
         symlink = git("write-tree")
         flags = ("--prose-repo", repo)
+        self.assign("guide", parent=base, tree=docs)
         for tree, paths in [(mixed, ["README.md"]), (mixed, ["run.py", "README.md"]),
                             (executable, ["README.md"]), (symlink, ["README.md", "link.md"]),
                             (docs, ["other.md"]), (git("rev-parse", "HEAD^{tree}"), [])]:
-            self.verify_item("guide", parent=base, candidate=tree, verified=tree, app_checks=None,
+            self.verify_item("guide", assigned=True, parent=base, candidate=tree, verified=tree, app_checks=None,
                              prose_only=paths, flags=flags, success=False)
-        self.verify_item("guide", parent=base, candidate=docs, verified=docs, app_checks=None,
+        self.verify_item("guide", assigned=True, parent=base, candidate=docs, verified=docs, app_checks=None,
                          prose_only=["README.md"], flags=flags, impact_reason="README spelling only")
         self.opportunity("done", "guide", "docs", "guide", "normal", "improved",
                          revision=base, verification="proof")
@@ -220,7 +293,7 @@ class LeaderTest(unittest.TestCase):
         self.assertEqual(self.plan()["unpublished"], ["query"])
         self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=BASE,
                     success=False)
-        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         self.assertEqual(self.plan()["unpublished"], [])
 
     def test_verifier_cannot_be_any_of_the_writers(self):
@@ -236,7 +309,7 @@ class LeaderTest(unittest.TestCase):
         self.record("dismiss", "triage", token="review", decision="dismissed",
                     revision=BASE, evidence="report/negative")
         self.verify_item("lost")
-        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         self.record("second", "triage", token="different", decision="blocking")
         self.record("resolve", "triage", token="different", decision="addressed",
                     verification="proof", success=False)
@@ -245,7 +318,7 @@ class LeaderTest(unittest.TestCase):
         item = ("lost", "reliability", "save", "regression")
         self.opportunity("bad", *item, "candidate")
         self.verify_item("lost")
-        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         self.opportunity("done", *item, "improved", verification="proof", revision=HEAD)
         self.opportunity("again", *item, "candidate", cycle="02", revision=HEAD)
         self.opportunity("reuse", *item, "improved", verification="proof", revision=HEAD,
@@ -281,14 +354,14 @@ class LeaderTest(unittest.TestCase):
         self.opportunity("done", "lost", "bugfix", "save", "normal", "improved", verification="proof")
         self.assertEqual(self.plan()["queue"], [])
         self.record("fix", "triage", token="risk", decision="addressed", verification="proof", success=False)
-        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         self.record("fix", "triage", token="risk", decision="addressed", verification="proof")
         self.assertEqual(self.plan()["holds"], [])
         self.assertEqual([o["item"] for o in self.plan()["queue"]], ["query"])
 
     def test_invalid_transitions_leave_saved_state_unchanged(self):
         self.prepare_pr("01", BASE)
-        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         self.prepare_pr("02", HEAD)
         before = (self.run / "run.json").read_bytes()
         self.record("fresh", "refresh", base=TREE, evidence="changed", success=False)
@@ -300,7 +373,7 @@ class LeaderTest(unittest.TestCase):
                     parent=BASE, head="d"*40, tree=TREE, success=False)
         self.assertEqual((self.run / "run.json").read_bytes(), before)
         self.assertEqual(self.plan()["tip"], HEAD)
-        self.record("child", "pr", cycle="02", number=8, base="auto-maintain/demo/01",
+        self.publish("child", cycle="02", number=8, base="auto-maintain/demo/01",
                     parent=HEAD, head="d"*40, tree=TREE)
         self.assertEqual(self.plan()["tip"], "d"*40)
 
@@ -342,7 +415,7 @@ class LeaderTest(unittest.TestCase):
         self.opportunity("candidate", *item, "candidate")
         self.verify_item("first")
         self.opportunity("done", *item, "improved", verification="proof")
-        self.record("pr", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         for key, mode, area in [("bug", "bugfix", "editor"), ("same", "performance", "editor"),
                                 ("fresh", "performance", "search"), ("also", "performance", "import")]:
             self.opportunity(key, key, mode, area, "normal", "candidate", revision=HEAD, cycle="02")
@@ -381,7 +454,7 @@ class LeaderTest(unittest.TestCase):
         self.opportunity("perf-blocked", "three", "performance", "search", "explore", "blocked")
         self.opportunity("defer", "four", "simplify", "export", "marginal", "deferred")
         self.verify_item("one", cycle="02")
-        self.record("publish", "pr", cycle="02", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.publish("publish", cycle="02", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         plan = self.plan()
         self.assertEqual(plan["modes"]["state-machine"], "investigated")
         self.assertEqual(plan["modes"]["performance"], "unexplored")
@@ -457,8 +530,8 @@ else:
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
         self.verify_item("query", user_perceptible=True,
                          comparison=dict(kind=kind, before="parent.mov", after="candidate.mov"))
-        links = dict(before_url="https://example.invalid/before.mov", after_url="https://example.invalid/after.mov")
-        self.record("publish", "pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE, **links)
+        links = dict(before_url="https://github.com/user-attachments/assets/before", after_url="https://github.com/user-attachments/assets/after")
+        self.publish("publish", number=7, base="main", parent=BASE, head=HEAD, tree=TREE, **links)
         self.fake("gh", """
 args = sys.argv[1:]
 fixture = json.loads(Path("fixture").read_text())
@@ -531,13 +604,24 @@ else:
         check(False)
         self.record("resume", "resume", success=False, **resume)
         fixture[refs] = []
+        fixture["repos/a/b/pulls?state=open"] = [[]]
+        check(False)
+        self.record("resume", "resume", success=False, **resume)
+        self.record("continue", "authorization", actor="tester", location="leader",
+                    repo_id=42, run_id="demo", actions=["resume"], destination="github.com/a/b",
+                    evidence="Explicit continuation")
+        resume["authorization"] = "continue"
+        fixture["repos/a/b/pulls?state=open"] = [[], [{"base": {"ref": "auto-maintain/demo/01"}}]]
+        check(False)
+        self.record("resume", "resume", success=False, **resume)
+        fixture["repos/a/b/pulls?state=open"] = [[]]
         check(False)
         self.record("resume", "resume", **resume)
         self.assertFalse(check(True)["upstream_moved"])
 
         new_head = "d" * 40
         self.prepare_pr("02", HEAD)
-        self.record("next", "pr", cycle="02", number=8, base="main", parent=HEAD,
+        self.publish("next", cycle="02", number=8, base="main", parent=HEAD,
                     head=new_head, tree=TREE)
         fixture["pr8"] = dict(pr, number=8, state="OPEN", headRefName="auto-maintain/demo/02",
                               baseRefOid=HEAD, headRefOid=new_head)
@@ -548,7 +632,7 @@ else:
 
         tip = "e" * 40
         self.prepare_pr("03", new_head)
-        self.record("stacked", "pr", cycle="03", number=9, base="auto-maintain/demo/02",
+        self.publish("stacked", cycle="03", number=9, base="auto-maintain/demo/02",
                     parent=new_head, head=tip, tree=TREE)
         fixture["pr9"] = dict(fixture["pr8"], number=9, headRefName="auto-maintain/demo/03",
                               headRefOid=tip, baseRefName="auto-maintain/demo/02", baseRefOid=new_head)
@@ -588,7 +672,7 @@ else:
 
     def test_new_media_must_match_the_published_pr_and_supersede_current_links(self):
         fixture, pr, links = self.stack_fixture()
-        old, new = links["after_url"], "https://example.invalid/new.mov"
+        old, new = links["after_url"], "https://github.com/user-attachments/assets/replaced"
         update = dict(number=7, previous="publish", reason="Replaced expired clip",
                       evidence="verified/playback", before_url=links["before_url"], after_url=new)
         rendered = fixture["repos/a/b/pulls/7"]
@@ -598,6 +682,13 @@ else:
         show(old)
         self.record("replace", "media_update", success=False, **update)
         show(new)
+        self.record("unapproved","media_update",success=False,**update)
+        def media_receipt(key,url):
+            self.record(key+"-edit","intent",action="edit",head=HEAD,number=7,base="main",fingerprint="a"*64)
+            self.record(key+"-read","receipt",action="edit",intent=key+"-edit",head=HEAD,tree=TREE,
+                        parent=BASE,base="main",number=7,url="https://github.com/a/b/pull/7",
+                        after_url=url,evidence="Test edit readback",fingerprint="a"*64)
+        media_receipt("first",new)
         for change in (dict(number=8), dict(cycle="02"), dict(previous="wrong"), dict(reason=""),
                        dict(after_url="file:///clip"), dict(evidence="")):
             self.record("replace", "media_update", success=False, **{**update, **change})
@@ -616,5 +707,405 @@ else:
         self.assertEqual(events["replace"]["after_url"], new)
         show(old)
         self.call("check-stack", self.run, success=False)
+        media_receipt("second",old)
         self.record("restore", "media_update", **dict(update, previous="replace", after_url=old))
         self.call("check-stack", self.run)
+
+    def test_gate_never_uses_historical_acceptance(self):
+        self.opportunity("bug", "q", "bugfix", "search", "critical", "candidate")
+        self.verify_item("q")
+        self.assertEqual(self.plan()["unpublished"], ["q"])
+        self.opportunity("fixed", "q", "bugfix", "search", "critical", "improved", verification="proof")
+        self.opportunity("again", "q", "bugfix", "search", "regression", "blocked")
+        self.record("pr", "pr", number=1, base="main", parent=BASE, tree=TREE, head=HEAD, success=False)
+        plan = self.plan()
+        self.assertEqual(plan["modes"]["bugfix"], "improved")
+        self.assertEqual(plan["current"]["q"]["status"], "blocked")
+        self.assertEqual(plan["holds"], ["q"])
+
+    def test_unrelated_hold_blocks_acceptance_and_publication(self):
+        self.opportunity("bug", "q", "testing", "search", "normal", "candidate")
+        self.opportunity("stop", "lost", "bugfix", "sync", "regression", "blocked")
+        self.verify_item("q", success=False)
+        self.opportunity("clear", "lost", "bugfix", "sync", "normal", "no_change", resolution="disproved")
+        self.verify_item("q")
+        self.record("stop2", "triage", token="a", decision="blocking")
+        self.record("pr", "pr", number=1, base="main", parent=BASE, tree=TREE, head=HEAD, success=False)
+
+    def test_verifiers_and_contradictions_are_accounted_for(self):
+        self.opportunity("bug", "q", "testing", "search", "normal", "candidate")
+        self.assign("q", extra={"control": "other"})
+        self.record("other", "task", phase="verify", agent="observer")
+        self.verify_item("q", assigned=True, success=False)
+        control = dict(case="control", task="other", parent=BASE, tree=TREE, build="app-2", evidence="x")
+        self.record("mismatch", "result", verdict="pass", **dict(control, task="observer01"), success=False)
+        self.record("red", "result", verdict="inconclusive", **control)
+        self.record("rerun", "result", verdict="pass", **control)
+        self.verify_item("q", assigned=True, success=False)
+        self.record("resolve", "resolution", previous="red", replacement="rerun", evidence="bad sampler")
+        self.record("failure", "evidence", task="other", item="q", verdict="fail", evidence="failure")
+        self.verify_item("q", assigned=True, success=False)
+        self.record("control", "result", verdict="pass", **control)
+        self.record("disproof", "resolution", previous="failure", replacement="control", evidence="trace")
+        self.verify_item("q", assigned=True)
+        self.record("late", "evidence", item="q", verdict="fail", evidence="contradiction")
+        self.record("pr", "pr", number=1, base="main", parent=BASE, tree=TREE, head=HEAD, success=False)
+
+    def test_plan_propagates_only_along_parent_edges(self):
+        parent = BASE
+        for n, cycle in enumerate(("01", "02", "03"), 1):
+            self.prepare_pr(cycle, parent)
+            head = str(n) * 40
+            self.publish(
+                "publish" + cycle,
+                cycle=cycle,
+                number=n,
+                parent=parent,
+                head=head,
+                base="main" if n == 1 else f"auto-maintain/demo/0{n - 1}",
+                tree=TREE,
+            )
+            parent = head
+        self.opportunity(
+            "stop", "search02", "simplify", "search", "regression", "blocked", cycle="04", revision=parent
+        )
+        self.assertEqual(self.plan()["affected_prs"], {"2": [2], "3": [2]})
+        self.opportunity(
+            "dup",
+            "duplicate",
+            "docs",
+            "guide",
+            "normal",
+            "deferred",
+            consolidated_into="search02",
+            cycle="04",
+            revision=parent,
+        )
+        self.assertEqual([item["item"] for item in self.plan()["gaps"]], ["search02"])
+
+    def test_no_verifier_can_be_missing_from_the_assignment(self):
+        self.opportunity("bug", "q", "testing", "search", "normal", "candidate")
+        self.assign("q")
+        self.record("more", "task", phase="verify", agent="observer")
+        self.verify_item("q", assigned=True, success=False)
+
+    def test_stack_check_status_and_swapped_images(self):
+        fixture, pr, links = self.stack_fixture("screenshots")
+        a, b = links["before_url"], links["after_url"]
+
+        def check(x, y, ok):
+            fixture["repos/a/b/pulls/7"]["body_html"] = (
+                f'<table><tr><th>Before</th><th>After</th></tr><tr><td><img src="{x}"></td>'
+                f'<td><img src="{y}"></td></tr></table>'
+            )
+            (self.root / "fixture").write_text(json.dumps(fixture))
+            return json.loads(self.call("check-stack", self.run, success=ok))["prs"][0]
+
+        self.assertTrue(check(b, a, False)["errors"])
+        pr["statusCheckRollup"] = []
+        self.assertEqual(check(a, b, True)["check_status"], "missing")
+        pr["statusCheckRollup"] = [{"name": "build", "status": "IN_PROGRESS"}]
+        self.assertEqual(check(a, b, True)["check_status"], "pending")
+
+    def test_progress_readback_and_timing(self):
+        self.record("phase", "phase", phase="prepare")
+        self.record("phase", "phase", phase="prepare")
+        before = (self.run / "run.json").read_bytes()
+        view = json.loads(self.call("progress", self.run))
+        self.assertIn("phase", view["timestamps"])
+        self.assertEqual(view["clock"]["remaining_seconds"], 0)
+        self.assertEqual((self.run / "run.json").read_bytes(), before)
+
+    def test_incomplete_result_cannot_be_replaced_by_an_unrelated_tree(self):
+        self.opportunity("bug", "q", "testing", "search", "normal", "candidate")
+        self.assign("q")
+        self.record("failure", "evidence", item="q", task="observer01", verdict="fail", evidence="lost")
+        self.record(
+            "wrong",
+            "result",
+            case="primary",
+            task="observer01",
+            parent=BASE,
+            tree=BASE,
+            build="unrelated",
+            evidence="file",
+            verdict="pass",
+            success=False,
+        )
+        self.record(
+            "resolve",
+            "resolution",
+            previous="failure",
+            replacement="result01",
+            evidence="old proof",
+            success=False,
+        )
+        self.verify_item("q", assigned=True, success=False)
+
+    def test_readiness_does_not_follow_a_failed_previous_observation(self):
+        self.prepare_pr("01", BASE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.record(
+            "problem", "evidence", cycle="02", item="search01", verdict="fail", pr=7, evidence="a replay"
+        )
+        self.assertEqual(self.plan()["affected_prs"], {"7": [7]})
+        self.opportunity("other", "b", "bugfix", "save", "normal", "candidate", cycle="02", revision=HEAD)
+        self.verify_item("b", cycle="02", baseline=HEAD, parent=HEAD, proof_key="second", success=False)
+        self.assertIn("problem", self.plan()["unresolved"])
+
+    def test_late_finding_requires_explicit_current_disproof(self):
+        self.prepare_pr("01", BASE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.record("red", "evidence", item="search01", verdict="fail", evidence="trace")
+        self.assertNotIn("search01", self.plan()["current_proofs"])
+        self.assertEqual(self.plan()["unresolved"], ["red"])
+        self.opportunity(
+            "deny",
+            "search01",
+            "simplify",
+            "search",
+            "normal",
+            "no_change",
+            resolution="disproved",
+            revision=HEAD,
+        )
+        self.record(
+            "conclude",
+            "resolution",
+            previous="red",
+            replacement="deny",
+            evidence="Current-tip recreation and controls",
+        )
+        self.assertEqual(self.plan()["unresolved"], [])
+
+    def test_linked_review_propagates_and_cannot_use_an_older_proof(self):
+        self.prepare_pr("01", BASE)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
+        self.record("hold", "triage", token="unfixed", decision="blocking", item="search01")
+        self.assertEqual(self.plan()["affected_prs"], {"7": [7]})
+        self.record(
+            "fix", "triage", token="unfixed", decision="addressed", verification="proof01", success=False
+        )
+
+    def test_saved_snapshot_is_factual_and_loses_freshness_on_change(self):
+        fixture, pr, links = self.stack_fixture()
+        fixture["repos/a/b/pulls/7"]["body_html"] = (
+            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+        )
+        (self.root / "fixture").write_text(json.dumps(fixture))
+        raw = self.call("check-stack", self.run, "--save", "snapshot", "--cycle", "01")
+        self.assertEqual(json.loads(raw)["prs"][0]["head"], HEAD)
+        facts = json.loads(self.call("progress", self.run))
+        self.assertEqual(facts["stack"]["status"], "recorded")
+        self.assertIn("observed_at", facts["stack"])
+        self.assertEqual(facts["stack"]["prs"][0]["check_status"], "success")
+        self.assertEqual(facts["prs"][0]["url"], "https://github.com/a/b/pull/7")
+        self.record("todo", "steer", prompt="Check latency")
+        saved = (self.run / "run.json").read_bytes()
+        facts = json.loads(self.call("finish", self.run))
+        self.assertEqual(facts["stack"]["status"], "stale")
+        self.assertEqual(facts["counts"]["prs"], 1)
+        self.assertEqual(facts["pending_steers"][0]["key"], "todo")
+        self.assertEqual(facts["release"]["run_id"], "demo")
+        self.assertEqual(facts["release"]["head"], HEAD)
+        self.assertEqual((self.run / "run.json").read_bytes(), saved)
+
+    def test_invalid_checklist_inputs_and_obligations(self):
+        self.opportunity("q", "q", "testing", "search", "normal", "candidate")
+        requirements = {"control": dict(platform="web", fixture="clean", artifacts=["log"])}
+        self.record(
+            "wrong",
+            "checklist",
+            item="q",
+            parent=BASE,
+            cases={"screen": "observer01"},
+            requirements=requirements,
+            success=False,
+        )
+        self.record(
+            "plan",
+            "checklist",
+            item="q",
+            parent=BASE,
+            cases={"control": "observer01"},
+            requirements=requirements,
+        )
+        self.record("author01", "task", phase="implement", agent="writer")
+        self.record(
+            "freeze",
+            "freeze",
+            item="q",
+            implementer="author01",
+            parent=BASE,
+            tree=TREE,
+            index=BASE,
+            paths=["source"],
+            digest="d" * 64,
+            evidence="frozen",
+        )
+        self.record("observer01", "task", phase="verify", agent="reader")
+        result = dict(
+            case="control",
+            task="observer01",
+            parent=BASE,
+            tree=TREE,
+            build="build-1",
+            evidence="x",
+            verdict="pass",
+        )
+        self.record("unbound", "result", **result, success=False)
+        self.record(
+            "other",
+            "result",
+            **result,
+            platform="device",
+            fixture="clean",
+            artifacts={"log": "path"},
+            success=False,
+        )
+        self.record("bound", "result", **result, platform="web", fixture="clean", artifacts={"log": "path"})
+
+    def test_progress_shows_publication_gaps_without_deciding_to_retry(self):
+        self.prepare_pr("01", BASE)
+        facts = json.loads(self.call("progress", self.run))
+        self.assertEqual(facts["incomplete"]["01"]["observed"], ["verification"])
+        self.assertEqual(facts["stack"]["status"], "unknown")
+        self.assertNotIn("approved", facts)
+        self.record("pending", "intent", action="commit")
+        facts = json.loads(self.call("finish", self.run, success=False))
+        self.assertIsNone(facts["release"])
+        self.assertIn("pending", facts["pending_writes"])
+
+    def test_media_must_be_in_the_named_cell_or_section(self):
+        fixture, _, links = self.stack_fixture("screenshots")
+        before, after = links["before_url"], links["after_url"]
+        pair = f'<img src="{before}"><img src="{after}">'
+        bad = (
+            f"<table><tr><th>Before</th><th>After</th></tr><tr><td>{pair}</td><td></td></tr></table>",
+            f"<h3>Before</h3><h3>After</h3>{pair}",
+            f'<span>Before</span><img src="{before}"><h3>After</h3>{pair}',
+        )
+        for html in bad:
+            fixture["repos/a/b/pulls/7"]["body_html"] = html
+            (self.root / "fixture").write_text(json.dumps(fixture))
+            self.call("check-stack", self.run, success=False)
+
+    def test_writer_freeze_precedes_observer_and_matches_identity(self):
+        self.opportunity("q", "q", "testing", "search", "normal", "candidate")
+        self.record("plan", "checklist", item="q", parent=BASE, cases={"primary": "observer01"})
+        self.record("author01", "task", phase="implement", agent="writer")
+        self.record("observer01", "task", phase="verify", agent="reader")
+        outcome = dict(
+            case="primary",
+            task="observer01",
+            parent=BASE,
+            tree=TREE,
+            build="one",
+            evidence="report",
+            verdict="pass",
+        )
+        self.record("too-early", "result", **outcome, success=False)
+        freeze = dict(
+            item="q",
+            implementer="author01",
+            parent=BASE,
+            tree=TREE,
+            index=BASE,
+            paths=["source"],
+            digest="d" * 64,
+            evidence="writer-pack",
+        )
+        self.record("wrong", "freeze", **dict(freeze, implementer="observer01"), success=False)
+        self.record("writer", "freeze", **freeze)
+        self.record("writer2", "freeze", **freeze, success=False)
+        self.record("result", "result", **outcome)
+        self.record("different", "result", **dict(outcome, build="other"), success=False)
+        self.verify_item("q", assigned=True)
+
+    def test_item_revision_replaces_unaccepted_checklist(self):
+        self.opportunity("initial", "q", "testing", "search", "normal", "candidate")
+        self.assign("q")
+        self.opportunity("revised", "q", "testing", "search", "normal", "candidate", evidence="revised")
+        self.verify_item("q", assigned=True, success=False)
+
+    def test_upstream_review_applies_only_to_the_reviewed_pair(self):
+        self.run = self.root / "long"
+        self.call(
+            "run-manifest",
+            "init",
+            self.run,
+            data=dict(
+                self.context,
+                started_at="2020-01-01T00:00:00Z",
+                deadline="2099-01-01T00:00:00Z",
+                required_checks=["lint", "tests"],
+            ),
+        )
+        fixture, pr, links = self.stack_fixture()
+        fixture["repos/a/b/pulls/7"]["body_html"] = (
+            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+        )
+        pr["statusCheckRollup"] = [{"name": "lint", "conclusion": "SUCCESS"}]
+        upstream = fixture["repos/a/b/git/ref/heads/main"]["object"]
+        upstream["sha"] = "e" * 40
+        (self.root / "fixture").write_text(json.dumps(fixture))
+        snapshot = json.loads(self.call("check-stack", self.run))
+        self.assertEqual(snapshot["prs"][0]["required"], {"lint": "success", "tests": "missing"})
+        self.assertFalse(snapshot["reviewed_upstream"])
+        self.record(
+            "authorization",
+            "authorization",
+            cycle="02",
+            actor="p",
+            location="vm",
+            repo_id=42,
+            run_id="demo",
+            actions=["commit"],
+            committer="Approved User",
+            destination="github.com/a/b",
+            evidence="approved",
+        )
+        self.prepare_pr("02", HEAD)
+        request = dict(
+            actor="p",
+            location="vm",
+            authorization="authorization",
+            action="commit",
+            message="approved",
+            repo="/vm/repo",
+        )
+        args = ("permit", self.run, "02")
+        self.call(*args, data=request, success=False)
+        review = dict(
+            cycle="02",
+            base=BASE,
+            upstream=upstream["sha"],
+            tip=HEAD,
+            decision="continue",
+            conflict=False,
+            merged_tree=TREE,
+            evidence="merge-tree and tested contracts",
+        )
+        self.record("bad", "upstream", **dict(review, tip=BASE), success=False)
+        self.record("bad", "upstream", **dict(review, conflict=True), success=False)
+        self.record("assess", "upstream", **review)
+        upstream["sha"] = "f" * 40
+        (self.root / "fixture").write_text(json.dumps(fixture))
+        self.call(*args, data=request, success=False)
+        upstream["sha"] = "e" * 40
+        (self.root / "fixture").write_text(json.dumps(fixture))
+        permit = json.loads(self.call(*args, data=request))
+        self.assertEqual(permit["upstream"], upstream["sha"])
+
+    def test_edited_ci_failure_has_a_new_repair_token(self):
+        fixture, pr, links = self.stack_fixture()
+        fixture["repos/a/b/pulls/7"]["body_html"] = (
+            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+        )
+
+        def token(name):
+            pr["statusCheckRollup"] = [{"name": name, "conclusion": "FAILURE"}]
+            (self.root / "fixture").write_text(json.dumps(fixture))
+            return json.loads(self.call("check-stack", self.run, success=False))["prs"][0]["failure_token"]
+
+        self.assertNotEqual(token("lint"), token("build"))

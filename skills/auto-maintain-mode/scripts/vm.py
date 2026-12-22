@@ -1,13 +1,27 @@
 #!/usr/bin/env python3
 """VM-local scratch, Logseq test process and frozen tree replay commands."""
+
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
+
+from constraints import (
+    canonical,
+    digest,
+    file_digest,
+    read_input,
+    require,
+    text_field,
+    within,
+)
+from verification import measure
 
 
 def label(value):
@@ -17,8 +31,13 @@ def label(value):
 
 
 def private(path):
-    if (not path.is_absolute() or path.resolve() != path or not path.is_dir()
-            or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077):
+    if (
+        not path.is_absolute()
+        or path.resolve() != path
+        or not path.is_dir()
+        or path.stat().st_uid != os.getuid()
+        or path.stat().st_mode & 0o077
+    ):
         raise SystemExit(f"Expected a private, owned, canonical directory: {path}")
     return path
 
@@ -50,21 +69,95 @@ def checked_work(task):
     return task / "work"
 
 
+def release_check(task, receipt):
+    require(
+        receipt["task"] == str(task)
+        and receipt["intent"] == task.name + "-cleanup"
+        and receipt["exit"] == task.name + "-exited"
+        and receipt["services"] == []
+        and isinstance(receipt["consumers"], dict)
+        and all(v == k + "-exited" for k, v in receipt["consumers"].items()),
+        "Use the exit and consumer records for this task",
+    )
+    work = checked_work(task)
+    require(not any(work.glob("case-*/unconfirmed")), "Confirm every isolated server inventory")
+    return work
+
+
 def release(args):
-    work = checked_work(args.task)
-    if any(work.glob("case-*/unconfirmed")):
-        raise SystemExit("Confirm each case with server list --output json before cleanup")
+    clearance = read_input()
+    work = release_check(args.task, clearance)
     if not shutil.rmtree.avoids_symlink_attacks:
         raise SystemExit("Safe recursive cleanup unavailable")
     shutil.rmtree(work)
+    require(not work.exists() and (args.task / "evidence").is_dir(), "Incomplete release")
+    print(json.dumps(dict(task=str(args.task), released=True, intent=clearance["intent"])))
+
+
+def cache_owner(path):
+    return dict(inode=path.stat().st_ino, device=path.stat().st_dev)
+
+
+def register_cache(task, path):
+    record = task / ("cache-" + path.name + ".json")
+    with record.open("x") as f:
+        json.dump(cache_owner(path), f)
+
+
+def new_cache(args):
+    require(args.name != "repo" and not args.name.startswith(("case-", "replay-")), "Reserved task directory")
+    path = checked_work(args.task) / args.name
+    path.mkdir()
+    register_cache(args.task, path)
+    print(path)
+
+
+def caches(args):
+    spec = read_input()
+    task = Path(spec["task"])
+    work = release_check(task, spec["clearance"])
+    require(shutil.rmtree.avoids_symlink_attacks and spec["paths"], "Missing disposable caches")
+    records = {}
+    for name in spec["paths"]:
+        path = within(work, name)
+        require(
+            path.is_dir()
+            and path.parent == work
+            and not name.startswith(("case-", "replay-"))
+            and path.stat().st_uid == os.getuid()
+            and name != "repo"
+            and name not in records,
+            "Use separate disposable cache directories directly under work",
+        )
+        owner = within(task, "cache-" + name + ".json")
+        require(json.loads(owner.read_text()) == cache_owner(path), "Unexpected cache identity")
+        records[name] = dict(cache_owner(path), digest=cache_id(path))
+    result = dict(
+        task=str(task),
+        paths=spec["paths"],
+        inventory=records,
+        work=identity(task),
+        clearance=spec["clearance"],
+    )
+    if args.remove:
+        require(spec == result, "Cache inventory changed")
+        for name in records:
+            path = within(work, name)
+            require(dict(cache_owner(path), digest=cache_id(path)) == records[name], "Cache changed")
+            shutil.rmtree(path)
+            require(not path.exists(), "Unconfirmed cache removal")
+        result["released"] = True
+    print(json.dumps(result))
 
 
 def clone(args):
     target = checked_work(args.task) / "repo"
     if not args.source.is_absolute() or not args.source.is_dir() or target.exists():
         raise SystemExit("Use a local source and a fresh destination")
-    subprocess.run(["git", "clone", "--no-local", "--no-checkout", "--no-tags",
-                    str(args.source), str(target)], check=True)
+    subprocess.run(
+        ["git", "clone", "--no-local", "--no-checkout", "--no-tags", str(args.source), str(target)],
+        check=True,
+    )
     head = subprocess.check_output(["git", "-C", target, "rev-parse", "HEAD"], text=True)
     if head.strip() != args.parent:
         raise SystemExit("Unexpected parent. Preserve the clone for inspection.")
@@ -88,15 +181,30 @@ def cache_id(root):
     return digest.hexdigest()
 
 
+def cache_key(cache):
+    inputs = read_input()
+    for name in ("source", "lock", "toolchain", "platform", "configuration"):
+        text_field(inputs, name)
+    files = cache_id(cache)
+    return dict(key=digest(canonical([inputs, files])), files=files)
+
+
 def seed(args):
     target = checked_work(args.task) / args.name
-    if target.exists() or args.cache in target.parents or args.name.startswith(("case-", "replay-")):
+    if (
+        args.name == "repo"
+        or target.exists()
+        or args.cache in target.parents
+        or args.name.startswith(("case-", "replay-"))
+    ):
         raise SystemExit("Use a fresh, separate cache destination")
-    if cache_id(args.cache) != args.digest:
+    key = cache_key(args.cache)
+    if key["key"] != args.key:
         raise SystemExit("Cache changed before copy")
     shutil.copytree(args.cache, target, symlinks=True)
-    if cache_id(target) != args.digest:
+    if cache_id(target) != key["files"]:
         raise SystemExit("Cache copy differs. Discard this task.")
+    register_cache(args.task, target)
     print(target)
 
 
@@ -108,8 +216,7 @@ def environment(case):
         path.mkdir(exist_ok=True)
         private(path)
     env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "TZ") if k in os.environ}
-    env.update(HOME=str(case / "home"), LOGSEQ_CLI_ROOT_DIR=str(case / "root"),
-               TMPDIR=str(case / "tmp"))
+    env.update(HOME=str(case / "home"), LOGSEQ_CLI_ROOT_DIR=str(case / "root"), TMPDIR=str(case / "tmp"))
     return env
 
 
@@ -137,32 +244,52 @@ def isolated(args):
 
 
 def replay(args):
+    require(math.isfinite(args.timeout) and args.timeout > 0, "Supply a positive replay timeout")
     work = checked_work(args.task)
     if work not in Path.cwd().parents:
         raise SystemExit("Run only from this task's disposable checkout")
     recipes = args.recipes
     if any(not p.is_absolute() or not p.is_file() or not os.access(p, os.X_OK) for p in recipes):
         raise SystemExit("Use absolute paths to executable replay scripts")
-    check = [Path(__file__).resolve().with_name("verify-candidate.sh"), "check",
-             args.parent, args.tree]
+    approved = read_input()
+    require(
+        len(set(recipes)) == len(recipes)
+        and set(approved) == {str(p) for p in recipes}
+        and all(p.resolve() == p and approved[str(p)] == file_digest(p) for p in recipes),
+        "Check the complete approved recipe list before replay",
+    )
+    check = [Path(__file__).resolve().with_name("verify-candidate.sh"), "check", args.parent, args.tree]
     subprocess.run(check, check=True)
     logs = args.task / "evidence/replay"
     logs.mkdir()
     results = []
+    end = time.monotonic() + args.timeout
     for number, recipe in enumerate(recipes, 1):
-        digest = hashlib.sha256(recipe.read_bytes()).hexdigest()
+        checksum = approved[str(recipe)]
+        require(file_digest(recipe) == checksum, "Recipe changed before execution")
         env = environment(work / f"replay-{number}")
         env.update(REPO=os.getcwd(), TASK=str(args.task), VM_TOOL=str(Path(__file__).resolve()))
         with (logs / f"{number:02d}.log").open("xb") as log:
-            result = subprocess.run([recipe], stdout=log, stderr=subprocess.STDOUT,
-                                    env=env)
-        intact = subprocess.run(check).returncode == 0
-        results.append(dict(recipe=str(recipe), sha256=digest, parent=args.parent,
-                            tree=args.tree, exit=result.returncode, intact=intact))
+            remaining = end - time.monotonic()
+            require(remaining > 0, "Replay budget exhausted")
+            result = measure([recipe], Path.cwd(), env, log, subprocess.STDOUT, remaining)
+        intact = subprocess.run(check).returncode == 0 and file_digest(recipe) == checksum
+        results.append(
+            dict(
+                recipe=str(recipe),
+                sha256=checksum,
+                parent=args.parent,
+                tree=args.tree,
+                intact=intact,
+                **result,
+            )
+        )
         (logs / "results.json").write_text(json.dumps(results, indent=2))
         if not intact:
-            raise SystemExit("Tree changed during replay")
-    if any(r["exit"] for r in results):
+            raise SystemExit("Tree or recipe changed during replay")
+        if result["timed_out"] or result["exit"] is None:
+            raise SystemExit(f"Incomplete replay. See {logs}")
+    if any(r["exit"] != 0 for r in results):
         raise SystemExit(f"Replay failed. See {logs}")
 
 
@@ -170,6 +297,8 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    for action in ("cache-preview", "cache-release"):
+        commands.add_parser(action).set_defaults(action=caches, remove=action == "cache-release")
     scratch = commands.add_parser("scratch-manager").add_subparsers(required=True)
     new = scratch.add_parser("create")
     new.add_argument("root", type=Path)
@@ -180,18 +309,21 @@ def main():
     checkout.add_argument("source", type=Path)
     checkout.add_argument("parent")
     checkout.set_defaults(action=clone)
-    fingerprint = scratch.add_parser("cache-id")
+    fingerprint = commands.add_parser("cache-key")
     fingerprint.add_argument("cache", type=Path)
-    fingerprint.set_defaults(action=lambda a: print(cache_id(a.cache)))
+    fingerprint.set_defaults(action=lambda a: print(json.dumps(cache_key(a.cache))))
     copy = scratch.add_parser("seed")
     copy.add_argument("task", type=Path)
     copy.add_argument("cache", type=Path)
-    copy.add_argument("digest")
+    copy.add_argument("key")
     copy.add_argument("name", type=label)
     copy.set_defaults(action=seed)
     drop = scratch.add_parser("release")
     drop.add_argument("task", type=Path)
-    drop.add_argument("--workers-stopped", action="store_true", required=True)
+    cache = scratch.add_parser("cache")
+    cache.add_argument("task", type=Path)
+    cache.add_argument("name", type=label)
+    cache.set_defaults(action=new_cache)
     drop.set_defaults(action=release)
     run = commands.add_parser("run-isolated")
     run.add_argument("--node", help="Node executable for a JS entry point")
@@ -201,6 +333,9 @@ def main():
     run.add_argument("options", nargs=argparse.REMAINDER)
     run.set_defaults(action=isolated)
     tests = commands.add_parser("replay-regressions")
+    tests.add_argument(
+        "--timeout", type=float, required=True, help="Total seconds available to run the recipes"
+    )
     tests.add_argument("task", type=Path)
     tests.add_argument("parent")
     tests.add_argument("tree")
@@ -213,5 +348,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error))

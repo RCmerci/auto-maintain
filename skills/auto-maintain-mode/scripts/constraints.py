@@ -1,0 +1,98 @@
+"""Shared validators for explicit task inputs. No commands are evaluated here."""
+
+import hashlib
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def label(name):
+    require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name), "Invalid identifier")
+    return name
+
+
+def oid(value):
+    require(
+        isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value), "Expected a full GitHub object ID"
+    )
+    return value
+
+
+def instant(value):
+    require(isinstance(value, str), "Expected an ISO timestamp")
+    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(stamp.tzinfo, "Use an absolute timestamp with a time zone")
+    return stamp.astimezone(timezone.utc)
+
+
+def text_field(event, field):
+    value = event[field]
+    require(isinstance(value, str) and value.strip(), f"Missing {field}")
+    return value
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_digest(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(block)
+    return value.hexdigest()
+
+
+def canonical(data):
+    return json.dumps(data, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+
+
+def relative(name):
+    p = Path(name)
+    require(
+        not p.is_absolute() and p.parts and ".." not in p.parts and str(p) == name,
+        f"Expected a normalized relative path: {name!r}",
+    )
+    return p
+
+
+def within(root, name):
+    p = root / relative(name)
+    require(p.resolve() == p, f"Redirected path: {name}")
+    return p
+
+
+def read_input():
+    """Reject duplicate decisions and nonstandard constants in an input object."""
+    import sys
+
+    def unique(pairs):
+        values = dict(pairs)
+        require(len(values) == len(pairs), "Repeated JSON field")
+        return values
+
+    def invalid(value):
+        raise ValueError("Invalid JSON number")
+
+    data = json.load(sys.stdin, object_pairs_hook=unique, parse_constant=invalid)
+    require(isinstance(data, dict), "Supply a JSON object")
+    canonical(data)
+    return data
+
+
+def ssh_source(value):
+    require(
+        isinstance(value, str)
+        and re.fullmatch(
+            r"ssh://(?:[A-Za-z0-9_.-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?/[A-Za-z0-9._/-]+", value
+        )
+        and not set(value.split("/", 3)[3].split("/")).intersection({"", ".", ".."}),
+        "Use a canonical SSH source without credentials",
+    )
+    return value

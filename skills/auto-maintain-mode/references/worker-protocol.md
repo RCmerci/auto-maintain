@@ -23,26 +23,11 @@ If a hypothesis needs a product edit, stop and return the proposed experiment to
 
 ## Compose the brief
 
-Retain Herdr's VM-only instructions. Use the [verified pi workspace](../SKILL.md#worker-skills) for this VM and run. Expand the path below to an absolute path containing the recorded SHA. Confirm the selected skill belongs to that snapshot. Give each worker separate scratch outside the checkout and workspace. Pass prior artifacts by readable paths, including across VMs.
+Use the [worker commands](execution.md#worker-lifecycle) to preview the exact assignment and dispatch it once. The leader authors the goal, scope, exclusions, experiment permissions, acceptance checks and expected report. Review the rendered brief. Include the verified absolute paths for the checkout, private tasks, [measurement tools](verification.md), inputs and prior evidence. Give only the assigned specialist the pinned mode path. Use `baseline` for general inventory and `publish` for a separate authorized publisher.
 
-Fill in the specialist's evidence requirements for the assigned role. In every mode, copy the [real app requirements](product-evidence.md#exercise-the-running-app) directly into the brief for every code change. Include the relevant additional evidence for the claim. The leader supplies these requirements even when the pinned specialist omits them. For every change, classify user impact and justify a negative verdict. For repairs, include the [replay instructions](product-evidence.md#hand-off-a-bug-replay) and assign paired app screenshots or recordings for every user-perceptible symptom. Confirm the authorized PR media route before editing. If investigation reveals a new impact, update the brief and obtain the matching baseline before implementation.
+For app work, supply the [user operation](product-evidence.md#exercise-the-running-app), platform, expected build, access method, fixture, starting state, controls, actions, visible result and persisted effects. Assign `capture` only to the role responsible for the artifact. Keep authentication, private content and unrelated windows outside every capture. Verify the attachment route before edits. If a new impact appears, obtain its parent baseline and update the assignment first.
 
-```text
-Read <absolute pi workspace>/.pi/skills/auto-maintain-<mode>-mode/SKILL.md directly. Use only that copy. Report its path and stop if it is unavailable.
-Work in <absolute target checkout or verifier scratch>. Read the applicable project instructions there before starting.
-Role: <investigate | implement | verify>. Follow only that section and the applicable skip rules. Produce only your assigned share of the cycle evidence.
-Goal and scope: <mode, area, bounded question or outcome, checkout, revision, relevant history, exclusions>.
-Writes: <assigned paths or none>. Experiments: <authorized test-only changes and separate paths or none>.
-Scratch: <managed work and retained evidence directories>. Tools: <absolute paths, isolation instructions and cleanup checks>. Stop by <absolute time>.
-App: <user impact and rationale, platform, exact build, authorized data source, test login route if needed, user entry point, actions, expected visible result, state check, captures and role>. Use the real app and prefer authorized real data. Check secrets for a test account when needed. Keep credentials and private content out of evidence. Explain synthetic inputs, observed outcomes and gaps. Missing or failed app checks block acceptance.
-Acceptance: <tests, applicable TLA+/TLC checks, code review, invariants, controls, inputs, baseline, prior replays, artifact locations and required evidence>.
-Report: <role-specific evidence, assigned revision, results, and gaps>. Never claim another role’s observations as your own.
-Read only relevant pstack sources. Use their local methods within this role. Return requests for panels, other modes, and unrelated work to the leader.
-Keep all work on this VM. Use only the authorized test login and data operations in the brief. No destructive actions, other external writes, or changes to permissions, scope, deadlines, acceptance criteria, or maintenance records.
-These limits override broader playbook permissions. Never delegate, commit, publish, change host tooling, edit skills, change roles or modes, or expand scope.
-Use no_change for no worthwhile change, deferred for insufficient time or scope, and blocked for missing prerequisites. Never pass an unverified result.
-Investigators and verifiers must not edit the integration checkout. Use scratch for outputs or disposable copies. Report failures without fixing them.
-```
+For repairs supply the [replay contract](product-evidence.md#hand-off-a-bug-replay) and assign the matching side of the comparison. Include relevant tests, TLA+/TLC checks and limits. Workers explain the meaning of results. They never change a pass criterion, approve the final change or publish. Keep the [one-operation handoff](publication.md#one-operation) separate from specialist briefs.
 
 Pass only the relevant history. Revisit a prior finding when the code, evidence, or assumptions have changed. Return unrelated findings as separate backlog items.
 

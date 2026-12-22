@@ -25,6 +25,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use `verification.py compare` for declared outputs and effects and `scan` for known references. Review reachability, observable behavior and the remaining maintenance cost yourself.
+
 Name what a future contributor no longer needs to understand. Return the before/after path, evidence of safe removal, and equivalence results.
 
 ## Skip when

@@ -1,0 +1,58 @@
+# Authorized publication
+
+The leader selects the route, interprets the user's instructions, reviews content and requests each operation separately. A journal entry, capability probe or permit file cannot establish user consent. Never transfer credentials. Use only private, authenticated transport between the two authorized hosts.
+
+## Authority
+
+Before requesting a write, record an `authorization` event with a stable key. Use the confirmed repository, run, destination, actor, location and exact action list. Name the authorization source in `evidence`. Use `supersedes` to replace or revoke a prior grant. An empty action list revokes the named grant. Recheck the current decision before handing over a request.
+
+```json
+{"kind":"authorization","cycle":"00","run_id":"demo","repo_id":123,"destination":"github.com/owner/repo","location":"vm","actor":"publisher","committer":"Approved User","actions":["commit","push","create","edit","attach"],"evidence":"User approval for this repository and run"}
+```
+
+Use `vm` for the commit actor. Include the observed Git committer name in `committer` for the commit grant. On an explicitly authorized split route, restrict the VM to `commit`. Record a separate `leader` grant for `fetch`, `push` and the authorized PR operations. Include the exact private SSH URL in `source` for `fetch`. Use the login of the acting GitHub account for push and PR operations. Record `resume` only when authorized. Set `redirect_hosts` to the exact additional HTTPS hosts approved for reviewer downloads, if any.
+
+## One operation
+
+1. Register the [independent proof](run-tools.md#independent-verification) including the audited diff and approved media. Confirm the live stack and release unrelated tasks. Review the request and check that the authorization still applies.
+2. On the leader, run `"$leader" permit "$run" 02 < request.json > permit.json`. The leader binds the request to the current parent, branch, proof, tools and deadline and saves an outstanding intent. Inspect the output. Keep the handoff private.
+3. Immediately on the named host, execute `"$tools/publish.py" --apply < permit.json > receipt.json`. The fingerprint detects accidental changes. It is not a signature. An offline host cannot observe a later revocation. Discard any outstanding copy on a change of authority, evidence, scope or stack. The handoff expires after two minutes or at the run deadline, whichever comes first.
+4. Review the result, return the exact receipt privately and record it on the leader under a unique key, for example `"$leader" run-manifest record "$run" 02-commit-result < receipt.json`. Use the same key and data if acknowledgement is lost.
+
+```json
+{"action":"commit","authorization":"vm-grant","location":"vm","actor":"publisher","repo":"/vm/checkout","message":"Stop canceled results from reappearing"}
+```
+
+Each request requires `action`, `authorization`, `location`, `actor` and absolute `repo` on that host. Use the exact commit ID returned by the VM throughout.
+
+| Action | Additional fields | Readback |
+| --- | --- | --- |
+| `commit` | Approved `message` | Hook-preserving commit, head, sole parent, verified tree, author, committer and subject |
+| `fetch` | `head` and approved `source` | Original VM commit and binary diff in a private bare repository with the confirmed GitHub `origin` |
+| `push` | `head` | Matching branch, GitHub commit, parent and tree. No force push. |
+| `create` | `head`, `title`, reviewed `body` including any parent link and approved `media` | A single matching ready PR, actor, title, body, base, head, tree, file set and attachment URLs |
+| `edit` | `head`, `number`, entire approved `body`, `previous` SHA-256 of the current raw body and any new `media` | Updated description for that PR. Preserve links to unchanged evidence. |
+
+Check the rendered result and reviewer access before accepting it. Copy `number`, `base`, `parent`, `head`, `tree` and the exact comparison URLs from the confirmed receipt into a new `pr` event with the same `cycle`. Only this separate agent decision advances the stack. Record a subsequent media change as a [replacement](run-tools.md#replace-comparison-links).
+
+## Attachments
+
+Keep reviewed images and recordings outside every Git repository. Never create an evidence branch. Only the authorized publishing host may attach the approved files to the PR description. Stage private copies on that host and verify their digests. Check [gh pr create](https://cli.github.com/manual/gh_pr_create) and [gh pr edit](https://cli.github.com/manual/gh_pr_edit) separately for `--attach` support. Missing capability stops that action.
+
+Use a `media` map from `before` and `after` to objects with absolute `path` and `sha256` from the reviewed comparison. Use distinct paths and bytes. The executor copies them into a private temporary directory with the slot name and lowercase suffix. Use each relative path once in the approved body. For example, the description of a stable change may contain these lines.
+
+```markdown
+### Before
+![Canceled results returned](./before.png)
+
+### After
+![The results stayed clear](./after.png)
+```
+
+Use playable recordings for temporal effects. For a later warning or counterexample, the leader chooses the exact affected PRs and composes each complete replacement body. Check the prior raw body digest and preserve the other sections. A new `counterexample` slot requires its own label, file and approval. The executor checks approved bytes, media signature, reviewer download path and rendered placement. The leader assesses privacy, relevance and playback.
+
+## Interruption
+
+Treat a failed response as an unknown outcome. A partial attachment upload can still change the PR. Keep the original handoff and inspect the checkout, exact refs, branch pair, PR body and uploaded files as applicable. A completed invocation returns its saved receipt on replay from the same account and host. A started invocation without a saved receipt cannot run again with that permit.
+
+When remote inspection establishes the outcome, record the recovered receipt. If the step is unconfirmed, keep it pending. To close a disproved write, give a `receipt` event the same cycle, `intent`, `fingerprint` and specific readback `evidence`, omitting `action`. This does not assert completion. Inspect the cause before requesting any further action. Never repeat an uncertain upload, recreate a commit, change routes or expand access automatically.

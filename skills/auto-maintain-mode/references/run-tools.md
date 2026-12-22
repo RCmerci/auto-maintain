@@ -2,9 +2,11 @@
 
 Use Python 3.9+ on Unix and the scripts bundled with the leader. No package installation is needed. The local leader owns the journal, GitHub reads and the real Logseq graph. Only VM workers run product tests. Keep commands and evidence free of credentials.
 
+Start with [preflight](execution.md#preflight). Record the target and clock, bind the cycle page, select and [dispatch](execution.md#worker-lifecycle) a role, inspect [observations](verification.md), record any accepted proof, then request [publication](publication.md) one operation at a time. Use [recovery and closeout](#recovery-and-closeout) after interruption.
+
 ## Leader journal
 
-Set `leader` to the absolute path of [leader.py](../scripts/leader.py) and `run` to a new persistent local directory outside any checkout. Supply JSON on stdin. Record the real GitHub repository ID, original target commit, specialist pin, absolute `started_at` and `deadline` with time zones, and authorization scope. An authorization record documents an existing decision. It never grants permission.
+Set `leader` to the absolute path of [leader.py](../scripts/leader.py) and `run` to a new persistent local directory outside any checkout. Supply JSON on stdin. Record the real GitHub repository ID, original target commit, specialist pin, absolute `started_at` and `deadline` with time zones, and authorization scope. Pin the leader-selected memory `graph` at initialization. Later calls use this exact name for every page operation. An authorization record documents an existing decision. It never grants permission.
 
 ```sh
 "$leader" run-manifest init "$run" < context.json
@@ -12,11 +14,11 @@ Set `leader` to the absolute path of [leader.py](../scripts/leader.py) and `run`
 "$leader" run-manifest show "$run"
 ```
 
-Example input shapes with illustrative IDs:
+Use real values in place of these illustrative IDs. Include `required_checks` as an array of CI check names when applicable.
 
 ```json
 {
-  "run_id": "demo", "host": "github.com", "repo": "owner/repo", "repo_id": 123,
+  "run_id": "demo", "graph": "Lambda RTC", "host": "github.com", "repo": "owner/repo", "repo_id": 123,
   "branch": "main", "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "skills_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "started_at": "2027-01-01T13:00:00Z", "deadline": "2027-01-01T18:00:00Z",
@@ -24,21 +26,22 @@ Example input shapes with illustrative IDs:
 }
 ```
 
-```json
-{"kind":"task","cycle":"01","phase":"investigate","task":"01-probe","vm":"vm1","pane":"w1:p2","agent":"probe","status":"running"}
-```
+Initialization pins the leader scripts and creates an empty event log with a separate timestamp for each event. Supply the same tool snapshot after interruption. Use `run-manifest show` to inspect the original records and tool digests.
 
 Use a unique event key containing letters, digits, hyphens or underscores. Record transitions as new events. Identical retries are safe and conflicting reuse fails. The tool replays the same transition rules as `plan` and `check-stack` under a lock. It replaces the private `run.json` atomically only after validation. A rejected event leaves the saved journal unchanged. Preserve event order. On resume, read the original context and reconcile the latest events against live state before repeating an action.
 
 | Kind | Record |
 | --- | --- |
-| `phase`, `authorization` | Cycle, actual phase, deadline and any scoped decision |
+| `phase` | The current phase and the leader's rationale |
+| `authorization`, `intent`, `receipt` | [Scoped decisions and operation readbacks](publication.md#authority) |
+| `allocation`, `stack` | Saved by page allocation and explicit stack snapshots |
 | `steer` | [User request](#steering) for the next eligible cycle |
 | `page`, `note` | Permanent [cycle binding and entries](#cycle-notes) |
 | `discovery_start`, `discovery_end` | [Discovery intervals](#discovery-time) |
-| `task`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
+| `task`, `observation`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
 | `evidence`, `finding` | Parent, candidate, index, verified tree, artifacts, replay paths and hashes, affected PRs, diagnosis and remaining risk |
 | `opportunity` | [Investigation or candidate](#opportunities-and-coverage) with a stable item ID, mode, area, priority and evidence |
+| `checklist`, `freeze`, `result`, `resolution` | Assigned cases, independent evidence and explicit responses to negative findings |
 | `verification` | [Accepted evidence](#independent-verification) for one candidate |
 | `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros. Include both approved URLs for user-perceptible changes. |
 | `media_update` | [Replace comparison links](#replace-comparison-links) for an existing PR without rewriting its publication event |
@@ -72,14 +75,14 @@ If the request must be deferred, record the reason instead. Both dispositions re
 
 ## Discovery time
 
-Immediately before each investigator starts, record an event such as `01-search-start`. At exit record a separate end event referencing that key. Use actual timestamps within the run window and the same cycle.
+The worker commands record an interval for each investigator automatically. Never duplicate it. On interrupted dispatch reconcile the transcript and live inventory first. If an endpoint is missing, record the actual observed time under a new key and reference the corresponding start key.
 
 ```json
 {"kind":"discovery_start","cycle":"01","mode":"state-machine","at":"2027-01-01T13:05:00Z"}
 ```
 
 ```json
-{"kind":"discovery_end","cycle":"01","start":"01-search-start","at":"2027-01-01T13:19:00Z"}
+{"kind":"discovery_end","cycle":"01","start":"01-reader-clock","at":"2027-01-01T13:19:00Z"}
 ```
 
 Check `plan.budget` before each dispatch. `allocated_seconds` is one fifth of the original run. `used_seconds` counts overlapping intervals once. `mode_seconds` merges overlaps within each mode, so its sum can exceed elapsed discovery time. Open entries accrue through the current time up to the deadline. On recovery, reconcile `active` keys with the worker inventory and transcripts before resuming. Use `last_end`, `remaining_seconds` and `overrun_seconds` to plan the next investigation. Explain any reallocation and preserve wrap-up time.
@@ -115,11 +118,31 @@ Run `"$leader" plan "$run"` after [stack inspection](#stack-inspection) and befo
 
 ## Independent verification
 
-Record every writer and the fresh verifier as separate `task` events with stable worker identities in `agent`. Use phases `implement` and `verify`. No writer in the cycle may verify. After comparing the actual reports against the frozen diff and acceptance criteria, record one passing `verification` before publication. Reference the integration writer and verifier by their task event keys. The candidate opportunity must still reference the current parent. Use a new cycle if an accepted tree needs changes. Reopening an item invalidates its previous proof for further acceptance and review resolution.
+Before implementation register the decision as a `checklist`. Map each required case to a verifier task key. Include `requirements` for the case-specific platform, fixture and artifact names. New keys can add cases before acceptance. Existing assignments are immutable.
+
+```json
+{"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cases":{"cancel":"02-reader"},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
+```
+
+The worker commands register each `implement` and `verify` task. After stopping writers, record the integration owner's separate `freeze` with the frozen index and [audited paths, modes and diff digest](execution.md#checkout). The current opportunity version and tree stay fixed for this checklist.
+
+```json
+{"kind":"freeze","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":"cccccccccccccccccccccccccccccccccccccccc","implementer":"02-writer","evidence":"02-writer/evidence/freeze","index":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","paths":["src/search"],"modes":{"src/search":"100644"},"digest":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
+```
+
+Match the observed parent, tree and build from each independent report to its case. Record all results including `fail` and `inconclusive`.
+
+```json
+{"kind":"result","cycle":"02","case":"cancel","task":"02-reader","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":"cccccccccccccccccccccccccccccccccccccccc","build":"desktop-02","platform":"desktop","fixture":"clean-search","artifacts":{"recording":"02-reader/evidence/cancel.mov"},"verdict":"pass","evidence":"02-reader/evidence/replay"}
+```
+
+For a contradiction, save `evidence` or `finding` with its `item`, `verdict` and `evidence` reference. Inspect it even if another run passes. A `resolution` names the unresolved `previous` event, a later `replacement` key and the agent's `evidence`. Link the same case's subsequent passing result, a current-tip disproof of that item or the published repair proof. Negative evidence after acceptance invalidates that proof. Start a fresh cycle for changed inputs.
+
+No writer in the cycle may verify. After comparing the actual reports against the frozen diff and acceptance criteria, record one passing `verification` before publication. Reference the integration writer and verifier by their task event keys. The candidate opportunity must still reference the current parent. Use a new cycle if an accepted tree needs changes. Reopening an item invalidates its previous proof for further acceptance and review resolution.
 
 Review [app evidence](product-evidence.md#exercise-the-running-app) first. Include one `app_checks` entry for each affected operation and platform on the verified tree. Use `web`, `desktop`, `simulator` or `device`. Record `data` as `real`, `sanitized` or `synthetic`. Synthetic inputs require a nonempty `reason`. The leader checks the report structure on submission. Inspect the underlying evidence personally and compare the observation with the expected result.
 
-In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. A true verdict requires a `comparison` such as `{"kind":"screenshots","before":"parent/open.png","after":"candidate/open.png"}`. Use `recordings` for video pairs. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
+In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. A true verdict requires a `comparison` with absolute paths on the authorized publishing host, approved digests and the medium `screenshots` or `recordings`. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
 
 Only a reviewed prose-only diff may replace `app_checks` with `"prose_only":["README.md","docs/setup.rst"]`. List every changed path relative to the repository root. The leader reads the Git diff between the recorded parent and candidate tree, including deletions and both sides of renames. It accepts only regular, non-executable `.md` and `.rst` paths. Check the content manually. Run the app checks for executable examples, generated inputs or any change that affects the app, even inside a document.
 
@@ -133,7 +156,8 @@ For example, after recording task keys `02-writer` and `02-reader`, record the f
 
 ```json
 {"kind":"verification","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","candidate":"cccccccccccccccccccccccccccccccccccccccc","verified":"cccccccccccccccccccccccccccccccccccccccc","implementer":"02-writer","verifier":"02-reader","verdict":"pass","evidence":"02-search/evidence/replay",
- "user_perceptible":true,"comparison":{"kind":"recordings","before":"02-search/parent.mov","after":"02-search/candidate.mov"},
+ "user_perceptible":true,"comparison":{"kind":"recordings","before":"/private/evidence/search/parent.mov","after":"/private/evidence/search/candidate.mov",
+ "digests":{"before":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","after":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}},
  "app_checks":[{"platform":"desktop","data":"sanitized","steps":"Start a search in a populated workspace and cancel before completion","expected":"The old results stay cleared","observed":"The list remained empty after the request completed","evidence":"02-search/evidence/cancel.mov","verdict":"pass"}]}
 ```
 
@@ -145,10 +169,10 @@ Use the parent as `revision` when recording an improvement before publication. T
 
 ## Replace comparison links
 
-If an attachment expires, the publisher rehosts the approved captures within the existing authorization and updates the original PR body. Verify content, privacy, playback and reviewer access again. Record a new `media_update` under a unique key. Set `previous` to the original publication key on the first update and the latest accepted update key thereafter. Provide both URLs even when only one changes.
+If an attachment expires, authorize the [description edit](publication.md#attachments) for the recorded PR and files. Use only native GitHub attachments. Verify content, privacy, playback and reviewer access again. Record a new `media_update` under a unique key. Set `previous` to the original publication key on the first update and the latest accepted update key thereafter. Provide both URLs even when only one changes.
 
 ```json
-{"kind":"media_update","cycle":"02","number":42,"previous":"02-pr","reason":"Replaced an expired video link","evidence":"02-search/review/playback","before_url":"https://example.org/before.mov","after_url":"https://example.org/after-v2.mov"}
+{"kind":"media_update","cycle":"02","number":42,"previous":"02-pr","reason":"Replaced an expired video link","evidence":"02-search/review/playback","before_url":"https://github.com/user-attachments/assets/before","after_url":"https://github.com/user-attachments/assets/after-v2"}
 ```
 
 The leader checks the repository, PR number, recorded head and rendered comparison before saving. Failed updates leave the last accepted pair intact. Reuse an identical event key and payload after interruption. Never edit the journal, create a duplicate PR or replace the verified commit to repair media. Run `check-stack` again before continuing.
@@ -159,13 +183,17 @@ For user-perceptible changes the leader reads the GitHub-rendered PR body. Inclu
 
 Run `"$leader" check-stack "$run"` before selecting work, after recording a publication and at wrap-up. It uses read-only `gh` calls against the explicit host and repository. Compare the original target's live SHA with the tested base, review each parent and tree, and inspect the reported checks and review URLs. An empty check list or pending check is inconclusive. Target movement under an open stack requires the [upstream assessment](../SKILL.md#github-pr-stack). This inspection does not apply patches, grant approval or change GitHub.
 
+For each named required check inspect `required` at the observed head. A failed rollup has a versioned `failure_token`. Link it explicitly to a repair item with `triage` if the failure requires that repair. Other errors still block publication.
+
+An upstream move with an active stack requires a new [comparison](execution.md#checkout). The agent assesses affected contracts and test results. To continue, record `kind` as `upstream`, plus `cycle`, exact `base`, `tip`, `upstream`, `merged_tree`, `conflict` set to false, `decision` set to `continue` and the supporting `evidence`. A `hold` decision keeps publication paused. The comparison applies only to that revision tuple.
+
 A nonzero exit requires attention. Inspect stderr on API failures. For each new or edited issue comment, review or inline comment, read the actual thread. Record a `triage` event with its exact `token`, `decision` and rationale. Choose `blocking` for a serious unresolved risk, `deferred` for independent follow-up, `dismissed` for a disproved concern or `addressed` with verification evidence. For `blocking`, include the repair opportunity's `item`. If the risk was recorded first, repeat `blocking` with the same token and the item once identified. A blocking token cannot be redirected or deferred. Clear it using `addressed` with the linked repair's published `verification` key, or `dismissed` with current tip `revision` and disproof `evidence`. Resolve identity drift before any further publication.
 
-Use `refresh` only without an active stack. For `resume`, first establish inclusion, run authorization and a tested baseline. Recording the event checks live PR states, deletion of the merged tip branch, the current target SHA and outstanding blockers. An identical retry reuses the recorded event. Always run a fresh stack inspection before dispatch.
+Use `refresh` only without an active stack. For `resume`, first establish inclusion, a tested baseline and the active `authorization` event key with the `resume` action. Check open dependencies and the actual merge with [upstream](execution.md#checkout). Recording the event checks live PR states, deletion of the merged tip branch, the current target SHA and outstanding blockers. An identical retry reuses the recorded event. Always run a fresh stack inspection before dispatch.
 
 ## VM tasks
 
-Copy [vm.py](../scripts/vm.py) and [verify-candidate.sh](../scripts/verify-candidate.sh) from the local leader to a new private `tools` directory under the VM run directory via the existing private SSH route. Keep executable modes. Record SHA-256 digests for both files and compare with the VM copies before dispatch and on resume. Preserve and stop on mismatch. Keep leader state and credentials local. These files are independent of the pinned specialist workspace.
+[Install and verify the complete helper bundle](execution.md#preflight) before dispatch. The bundle contains Python modules used by the entry points. Keep leader state and credentials local.
 
 Set `vm` to the absolute VM path of `vm.py`. Use the canonical absolute path of the private VM run directory, owned by the VM user with mode 0700. Use a fresh task name for each assignment.
 
@@ -180,31 +208,29 @@ The leader records the returned task path before dispatch. Use `$task/work` for 
 
 For a frozen verifier, `"$vm" scratch-manager clone "$task" "$checkout" "$parent"` clones a local VM checkout with no files checked out and no shared Git objects. It returns the fresh checkout path and rejects an unexpected HEAD. Follow the [candidate protocol](candidate-tree.md#materialize-for-the-fresh-verifier) there.
 
-For a verified immutable dependency cache, record `"$vm" scratch-manager cache-id "$cache"` with the source revision, lockfile, toolchain and platform. After matching those inputs, use `"$vm" scratch-manager seed "$task" "$cache" "$digest" deps` to create and verify an independent copy in `work/deps`. The digest covers paths, modes and bytes. Caches containing symlinks or special files are ineligible. Retain a clean build when cache validity is uncertain.
+For an immutable dependency cache prepare `inputs.json` with nonempty fingerprints for `source`, `lock`, `toolchain`, `platform` and `configuration`, including any relevant SDK. Run `"$vm" cache-key "$cache" < inputs.json` on the trusted original. Use its `key` and the current input fingerprints in `"$vm" scratch-manager seed "$task" "$cache" "$key" deps < inputs.json`. This checks paths, modes, bytes and inputs and verifies the private copy. Symlinks and special files are ineligible.
+
+Create disposable compiler caches with `"$vm" scratch-manager cache "$task" build`. Both creation and seeding register the directory identity. After worker exit obtain the [cleanup record](execution.md#worker-lifecycle). For selective disposal supply the absolute `task`, registered names in `paths` and the exact `clearance` object. Review `"$vm" cache-preview < caches.json > preview.json` and use only that unchanged manifest with `"$vm" cache-release < preview.json`. Retain evidence separately.
 
 For Logseq tests use an absolute executable path, or `run-isolated --node node TASK CASE /absolute/cli.js ...`. Reuse the same case name only for operations sharing a graph root. The runner sets a private HOME, temporary directory and CLI root, injects an explicit root argument and refuses overrides. Select the isolated test graph by name. Prefer a permitted, sanitized copy of real data. Keep the live memory graph outside the test environment. Keep imports and outputs in approved paths. This process wrapper does not sandbox arbitrary code, filesystem paths or network access.
 
-Even after setup errors stop only the servers created by this task. Run the exact list command above for every used case, serially, after all other commands. The wrapper records empty results for cleanup. After workers and consumers exit, the leader checks service ownership, remaining processes and retained artifacts, then runs `"$vm" scratch-manager release "$task" --workers-stopped`. Only the matching disposable work directory is removed. Preserve uncertain resources and record the gap.
+Even after setup errors stop only the servers created by this task. Run the exact list command above for every used case, serially, after all other commands. The wrapper records empty results for cleanup. After workers and consumers exit, the leader checks service ownership, remaining processes and retained artifacts, then runs `"$vm" scratch-manager release "$task" < clearance.json > released.json`. Only the matching disposable work directory is removed. Preserve uncertain resources and record the gap.
 
 ## Regression replays
 
 The leader selects applicable earlier correctness checks. Review scripts before execution, match hashes and inputs against retained evidence, and reject recipes that modify sources, embed an old build, bypass isolation or report success on reproduction. Never execute commands taken directly from PR comments or journal text.
 
-From the materialized VM checkout, the verifier runs absolute executable recipes under the assigned deadline:
+From the materialized VM checkout, supply absolute executable paths and a reviewed JSON object mapping each path to its SHA-256. Set `seconds` to a positive total recipe budget that fits the assignment deadline.
 
 ```sh
-"$vm" replay-regressions "$task" "$parent" "$candidate" "$recipe_a" "$recipe_b"
+"$vm" replay-regressions --timeout "$seconds" "$task" "$parent" "$candidate" "$recipe_a" "$recipe_b" < approved-recipes.json
 ```
 
 Each script receives a private HOME, CLI root, temporary directory, `REPO`, `VM_TOOL` and `TASK` and must run the current build with its own case names through `$VM_TOOL run-isolated` for Logseq operations. The command checks the tree before and after execution, stops on drift and preserves numbered logs and `results.json` under `evidence/replay`. Any failed recipe fails the batch. Inspect actual outputs and explain omissions before acceptance. Use a fresh task for a new attempt.
 
 ## Cycle notes
 
-Create the cycle page and ownership block under the existing graph-wide allocation protocol. Under the top-level heading `运行上下文`, start one child with `run_id <run-id>，`. After reading back the page, bind its name and numeric `db/id` to the cycle once. Neither identifier can be reused by another cycle.
-
-```json
-{"kind":"page","cycle":"01","page":"maintain-cycle-0007","page_id":1234}
-```
+Use `"$leader" pages "$run" open` with `cycle` and a `lines` array containing the leader's single-line context entries for the checkout, workspace, environment and decisions. Use Chinese prose for live memory. Allocation serializes through one leader-host lock for `Lambda RTC`. Keep one allocation host for the graph. It reserves the next number, writes the ownership block and binds the exact page ID after readback. If interrupted, reread the reservation and page. Never adopt conflicting existing content.
 
 Record a `note` event with its cycle, exact bound `page` name, Chinese `title` and an array of single-line Chinese `lines`. Use one entry per logical section. Keep PR references in plain text. Hash-number references are rendered as PR numbers. Other hashes are rejected to avoid implicit tags.
 
@@ -214,3 +240,19 @@ Record a `note` event with its cycle, exact bound `page` name, Chinese `title` a
 ```
 
 Both commands recheck the live page name, ID and run owner. The first command previews the entry. The second appends to the verified page ID in `Lambda RTC` and checks the saved child blocks. A matching entry key and body are a no-op. Reconcile conflicts or uncertain writes before retrying. Use the normal structured Logseq procedure for content requiring deeper nesting or verbatim code.
+
+Use `pages "$run" audit` with `{}` to check all allocated pages and note entries. Use `pages "$run" history` with a `pages` array and optional absolute `since` and `until` timestamps to read records matching this repository and target. The time range includes its start and excludes its end. Treat ambiguous pages as unclassified.
+
+## Recovery and closeout
+
+```sh
+"$leader" progress "$run"
+"$leader" reconcile "$run" < observed.json
+printf '%s\n' '{}' | "$leader" pages "$run" audit
+"$leader" check-stack "$run" --save 02-stack --cycle 02
+"$leader" finish "$run"
+```
+
+- Progress is local and read-only. It includes lifecycle times, holds and affected PRs, current proof keys, historical coverage, open obligations, unpublished stages, next inspection targets and the last saved stack observation. A later journal event marks the snapshot stale. Always check the timestamp.
+- Supply live `run_id`, `repo_id`, `head`, `upstream`, `lock_owner`, `last_event`, `dirty`, the active branch-to-SHA map `refs` and a `workers` list of objects with `vm`, `agent` and `pane`. Reconcile differences and uncertain writes against the actual checkout, transcript and service readbacks. Verify VM tools separately.
+- Finish reports facts only. Check the saved branch order, CI, comparison links, pending requests, gaps and any missing or stale observations. An outstanding worker, open discovery interval or uncertain operation prevents a release record. Inspect the final checkout and [unlock](execution.md#checkout) only when reconciled. The leader decides the stop reason, writes the reflection and reports remaining risks.

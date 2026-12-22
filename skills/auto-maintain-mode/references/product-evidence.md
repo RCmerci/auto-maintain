@@ -46,7 +46,7 @@ The verifier challenges assumptions shared by the implementation and the replay.
 | User-perceptible change in any mode | Mandatory Before and After app screenshots for a stable symptom or paired real-time screen recordings spanning the same trigger and outcome for transient behavior. This includes internal defects users notice on reopen, sync or interaction. |
 | CLI, API, or headless defect | Supplement the app check with side-by-side terminal captures, actual responses, or persisted state with the same input |
 | Performance | Chart of repeated measurements on a common scale, units, sample counts, variation, absolute results, and relative change when defined |
-| Perceptible latency | Add real-time clips from input to usable result when practical. Record separately from benchmark samples. |
+| Perceptible latency | Include real-time clips from input to usable result. Record separately from benchmark samples. |
 
 ## Hand off a bug replay
 
@@ -65,9 +65,6 @@ If a detector exits zero when it finds the bug, label it as reproduction evidenc
 
 - The verifier reruns the checks. The leader assembles the comparison under [evidence ownership](worker-protocol.md#evidence-ownership) and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.
 - For text comparisons, put the observed values directly under **Before / After** in the PR's verification section. A chart rendered from measured values can also be included inline. Keep source data in the cycle directory.
-- Keep app captures private unless required for the reviewer or approved for sharing. For shared media, identify an existing authorized artifact destination and its upload command before editing. Give the publisher the exact approved files, destination, visibility, and reviewer audience. No other worker uploads files.
-- The publisher uses the destination's existing uploader with a stable key such as `<run-id>/<cycle-num>/<tree-id>/before.png`. Reuse a matching upload after interruption. Never overwrite mismatched content or broaden access.
-- Before opening the PR, return the resulting durable URLs. Check that a reviewer with the intended access can open each image or play each clip and that the content matches the approved artifact. A VM path or a link requiring the publisher's personal session is insufficient.
-- For every user-perceptible change, include a **Before / After** section in the PR body. Embed both screenshots or link both playable screen recordings. Label each side and caption the same action, the original failure and the corrected result. A text summary, CI logs, local files or one capture cannot substitute for the pair. Keep binaries out of the product branch. Inspect the published PR and report broken links to the leader. [Record and verify replacements](run-tools.md#replace-comparison-links) before advancing.
-- If evidence is missing or required media cannot be stored and verified, preserve artifacts and defer the PR. Inline comparisons need no media host. Do not advance the stack. Report the exact gap.
-- The leader stores the comparison, artifact locations, URLs, and reproduction steps in the cycle's Logseq page. Include working links or the inline comparison in the final report.
+- The leader checks privacy, decides which captures may be shared and names the exact files and digests. Keep the originals private. Use the [authorized publishing host](publication.md#attachments) for GitHub PR description attachments only. Never commit captures on any branch.
+- For a user-perceptible change, label **Before** and **After** separately and caption the same action and both outcomes. Require the matching app screenshots or playable recordings. Check the rendered PR and inspect both as a reviewer. A file digest verifies bytes only.
+- On a partial upload or inaccessible link, preserve the evidence, read the PR and hold stack advancement. [Record replacements](run-tools.md#replace-comparison-links) after verification. Keep the private paths, PR reference and replay steps in the cycle record.

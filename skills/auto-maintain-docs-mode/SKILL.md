@@ -25,6 +25,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use `verification.py scan` on declared local links, headings, examples and saved command help. Judge whether the documented procedure works for the intended reader.
+
 Identify the reader's obstacle and the exact source of truth. Show the revised path and observed result. Separate executed checks from inspected steps.
 
 ## Skip when

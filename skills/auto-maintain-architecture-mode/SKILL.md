@@ -25,6 +25,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use the assigned `verification.py scan` rules to list literal edges and `compare` to show additions and removals. Trace indirect callers yourself before concluding that ownership changed.
+
 Return before/after Mermaid dependency diagrams showing ownership and edge direction, the alternative considered, migration cost, and consumer results. During investigation label proposed edges as hypothetical.
 
 ## Skip when

@@ -27,6 +27,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use `verification.py run` with the assigned model, configuration, bounds and result fields. Interpret the trace against the implementation and explain which interleavings were explored.
+
 Return a Mermaid state diagram with events and guards, the shortest observed violating path if any, and expected versus actual states and effects. Include runnable reproduction steps and model limits. For a repair, also supply your side of the product replay. Capture visible symptoms with matched screenshots or real-time clips.
 
 ## Skip when

@@ -1,0 +1,585 @@
+"""Publication through a local bare Git remote and an offline PR service."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+from test_operations import ORIGIN, Sandbox, sha
+
+BRANCH = "auto-maintain/demo/01"
+
+
+class PublicationFixture(Sandbox):
+    def setUp(self):
+        super().setUp()
+        remote = self.root / "remote.git"
+        self.git("clone", "-q", "--bare", str(self.repo), str(remote))
+        self.env["REAL_GIT"] = shutil.which("git")
+        self.fake(
+            "git",
+            """
+if "fetch" in args:
+    assert args[-2]=="ssh://user@machine/path/to/checkout"
+    args[-2]=str(root/"repo")
+if "ls-remote" in args or "push" in args:
+    i=args.index("origin")
+    args[i]=str(root/"remote.git")
+os.execv(os.environ["REAL_GIT"],[os.environ["REAL_GIT"],*args])
+""",
+        )
+        self.fake(
+            "gh",
+            """
+import subprocess
+def ref(name):
+    return subprocess.check_output([os.environ["REAL_GIT"],"-C",root/"remote.git","rev-parse",name],text=True).strip()
+p=root/"pr.json"
+def read():
+    return json.loads(p.read_text())
+if args[0]=="api":
+    path=next(x for x in args[1:] if x.startswith("repos/") or x=="user")
+    if path=="user": value=dict(login="publisher")
+    elif path=="repos/owner/repo": value=dict(id=78,full_name="owner/repo",permissions=dict(push=True))
+    elif path.endswith("/git/ref/heads/main"): value=dict(object=dict(sha=ref("main")))
+    elif path.endswith("/pulls/4/files"): value=[[dict(filename="source")]]
+    elif path.endswith("/pulls/4"): value=read()
+    elif path.startswith("repos/owner/repo/git/commits/"):
+        value=dict(tree=dict(sha=ref(path.split("/")[-1]+"^{tree}")),parents=[dict(sha=ref("main"))])
+    else: raise SystemExit(path)
+elif args[:2]==["pr","list"]:
+    value=[] if not p.exists() else [dict(number=4,state="OPEN",headRefOid=read()["head"]["sha"],baseRefName="main")]
+elif "--help" in args: print("--attach"); sys.exit(0)
+elif args[:2] in (["pr","create"],["pr","edit"]):
+    if args[1]=="create": assert not p.exists()
+    head="auto-maintain/demo/01"
+    body=Path(args[args.index("--body-file")+1]).read_text()
+    html=body
+    for i,s in enumerate(args):
+        if s=="--attach":
+            src=args[i+1]
+            url="https://github.com/user-attachments/assets/"+Path(src).stem
+            body=body.replace(src,url)
+            html=html.replace("!["+Path(src).stem+"]("+src+")",'<img src="'+url+'">')
+    for slot in ("before","after","counterexample"):
+        url="https://github.com/user-attachments/assets/"+slot
+        html=html.replace("!["+slot+"]("+url+")",'<img src="'+url+'">')
+    title=args[args.index("--title")+1] if args[1]=="create" else read()["title"]
+    pr=dict(number=4,title=title,base=dict(ref="main",sha=ref("main")),state="open",draft=False,
+            head=dict(sha=ref(head),ref=head,repo=dict(id=78)),user=dict(login="publisher"),
+            body=body,body_html=html,changed_files=1,html_url="https://github.com/owner/repo/pull/4")
+    p.write_text(json.dumps(pr))
+    with (root/"writes").open("a") as out: print(args[1],file=out)
+    print(pr["html_url"])
+    sys.exit(0)
+else: raise SystemExit(str(args))
+print(json.dumps(value))
+""",
+        )
+        self.fake(
+            "curl",
+            r"""
+assert "--location" not in args and "--disable" in args
+url=next(x for x in args if x.startswith("https://"))
+dest=Path(args[args.index("--output")+1])
+headers=Path(args[args.index("--dump-header")+1])
+if (root/"redirect").exists():
+    headers.write_text("HTTP/2 302\nLocation: https://unrelated.example/data\n\n")
+    print("302")
+else:
+    dest.write_bytes((root/(url.split("/")[-1].split("?")[0]+".png")).read_bytes())
+    headers.write_text("HTTP/2 200\nContent-type: image/png\n\n")
+    print("200")
+""",
+        )
+        self.lock = self.cli(
+            "operations",
+            "lock",
+            data=dict(repo=str(self.repo), context=self.ctx, head=self.base, branch="main"),
+        )
+        self.git("switch", "-q", "-c", BRANCH)
+        self.index = self.git("write-tree")
+        (self.repo / "source").write_text("updated")
+        self.git("add", "source")
+        self.tree = self.git("write-tree")
+        self.git("restore", "--staged", "source")
+        self.files = ["source"]
+        self.audit = dict(repo=str(self.repo), parent=self.base, tree=self.tree, paths=self.files)
+        self.digest = sha(
+            subprocess.check_output(
+                [
+                    "git",
+                    "-C",
+                    self.repo,
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--ignore-submodules=none",
+                    "--submodule=short",
+                    "--full-index",
+                    "--binary",
+                    self.base,
+                    self.tree,
+                    "--",
+                ],
+                env=self.env,
+            )
+        )
+        self.record(
+            "issue",
+            "opportunity",
+            item="q",
+            mode="bugfix",
+            area="open",
+            priority="normal",
+            status="candidate",
+            revision=self.base,
+            evidence="original",
+        )
+        self.record("cases", "checklist", item="q", parent=self.base, cases={"screen": "verify"})
+        self.record("implement", "task", phase="implement", agent="implement")
+        self.record(
+            "freeze",
+            "freeze",
+            item="q",
+            implementer="implement",
+            parent=self.base,
+            tree=self.tree,
+            index=self.index,
+            paths=self.files,
+            digest=self.digest,
+            evidence="reviewed pack",
+        )
+        self.record("verify", "task", phase="verify", agent="verify")
+        self.record(
+            "observed",
+            "result",
+            task="verify",
+            case="screen",
+            parent=self.base,
+            tree=self.tree,
+            build="app",
+            evidence="observation",
+            verdict="pass",
+        )
+        self.media = {}
+        for side in ["before", "after"]:
+            path = self.root / (side + ".png")
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" + side.encode())
+            self.media[side] = dict(path=str(path), sha256=sha(path.read_bytes()))
+        self.record(
+            "proof",
+            "verification",
+            item="q",
+            parent=self.base,
+            candidate=self.tree,
+            verified=self.tree,
+            implementer="implement",
+            verifier="verify",
+            verdict="pass",
+            evidence="report",
+            user_perceptible=True,
+            comparison=dict(
+                kind="screenshots",
+                digests={k: v["sha256"] for k, v in self.media.items()},
+                **{k: v["path"] for k, v in self.media.items()},
+            ),
+            app_checks=[
+                dict(
+                    platform="desktop",
+                    data="real",
+                    steps="open",
+                    observed="visible",
+                    expected="visible",
+                    evidence="screenshot",
+                    verdict="pass",
+                )
+            ],
+        )
+        self.grant = dict(
+            actor="publisher",
+            committer="Test",
+            location="vm",
+            repo_id=78,
+            run_id="demo",
+            actions=["commit", "push", "create", "edit", "attach"],
+            destination="github.com/owner/repo",
+            evidence="explicit decision",
+        )
+        self.record("allowed", "authorization", **self.grant)
+        self.body = "Before ![before](./before.png)\nAfter ![after](./after.png)"
+
+    def permit(self, action, ok=True, **extras):
+        request = dict(
+            authorization="allowed",
+            actor="publisher",
+            location="vm",
+            repo=str(self.repo),
+            action=action,
+            **extras,
+        )
+        return self.cli("leader", "permit", self.run, "01", data=request, ok=ok)
+
+    def perform(self, permit, ok=True):
+        reply = self.cli("publish", "--apply", data=permit, ok=ok)
+        if ok:
+            self.cli("leader", "run-manifest", "record", self.run, permit["intent"] + "-receipt", data=reply)
+        return reply
+
+
+class Publication(PublicationFixture):
+    def test_approval_scope_and_hold(self):
+        commit = dict(message="a", paths=["extra"])
+        self.permit("commit", ok=False, **commit)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+
+    def test_wrong_actor_revoked_and_held(self):
+        for change in (dict(actor="wrong"), dict(location="leader"), dict(authorization="bad")):
+            self.cli(
+                "leader",
+                "permit",
+                self.run,
+                "01",
+                data=dict(
+                    dict(
+                        action="commit",
+                        authorization="allowed",
+                        actor="publisher",
+                        location="vm",
+                        repo=str(self.repo),
+                        message="x",
+                    ),
+                    **change,
+                ),
+                ok=False,
+            )
+        self.record(
+            "superseding", "authorization", **dict(self.grant, supersedes="allowed", actions=["push"])
+        )
+        self.permit("commit", message="x", ok=False)
+        self.record("pending", "triage", token="problem", decision="blocking")
+        self.permit("commit", message="x", ok=False)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+
+    def test_round_trip(self):
+        permit = self.permit("commit", message="a")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.perform(dict(permit, tree="c" * 40), ok=False)
+        commit = self.perform(permit)["head"]
+        self.assertEqual(self.git("rev-parse", commit + "^{tree}"), self.tree)
+        self.assertEqual(self.git("rev-parse", commit + "^"), self.base)
+        self.perform(self.permit("push", head=commit))
+        self.perform(self.permit("push", head=commit))
+        request = dict(head=commit, title="Fix", body=self.body, media=self.media)
+        res = self.perform(self.permit("create", **request))
+        self.assertEqual(res["number"], 4)
+        self.assertEqual(self.perform(self.permit("create", **request))["number"], 4)
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["create"])
+        self.assertEqual(self.git("diff", "--name-only", self.base, commit), "source")
+        pr = json.loads((self.root / "pr.json").read_text())
+        edit = dict(head=commit, number=4, body="Updated\n" + pr["body"], previous=sha(pr["body"].encode()))
+        stale = self.permit("edit", **dict(edit, previous="a" * 64))
+        self.perform(stale, ok=False)
+        self.record(
+            "checked",
+            "receipt",
+            intent=stale["intent"],
+            fingerprint=stale["fingerprint"],
+            evidence="Confirmed the PR still has its original body.",
+        )
+        self.perform(self.permit("edit", **edit))
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["create", "edit"])
+
+    def test_media_and_changed_base_stop_before_writes(self):
+        commit = self.perform(self.permit("commit", message="test"))["head"]
+        self.perform(self.permit("push", head=commit))
+        request = dict(head=commit, title="Fix", body=self.body, media=self.media)
+        permit = self.permit("create", **request)
+        (self.root / "before.png").write_bytes(b"wrong")
+        self.perform(permit, ok=False)
+        self.assertFalse((self.root / "writes").exists())
+        self.record(
+            "reconcile",
+            "receipt",
+            intent=permit["intent"],
+            fingerprint=permit["fingerprint"],
+            evidence="Inspected the remote. No PR was created.",
+        )
+        self.git("--git-dir=" + str(self.root / "remote.git"), "update-ref", "refs/heads/main", commit)
+        self.permit("push", head=commit, ok=False)
+
+    def test_interrupted_receipt_and_duplicate_operation(self):
+        permit = self.permit("commit", message="approved")
+        first = self.cli("publish", "--apply", data=permit)
+        self.permit("commit", message="again", ok=False)
+        self.assertEqual(self.cli("publish", "--apply", data=permit), first)
+        self.assertEqual(self.git("rev-list", "--count", "HEAD"), "2")
+        self.cli("leader", "run-manifest", "record", self.run, "ack", data=first)
+        self.cli("leader", "run-manifest", "record", self.run, "ack", data=first)
+        self.assertEqual(self.cli("leader", "progress", self.run)["pending_writes"], {})
+        self.assertEqual(
+            self.cli("leader", "progress", self.run)["publication"]["01"]["commit"]["head"], first["head"]
+        )
+
+    def test_unrelated_block_can_never_produce_a_permit(self):
+        self.record("pending", "triage", token="problem", decision="blocking")
+        self.permit("commit", message="test", ok=False)
+        self.record(
+            "clear",
+            "triage",
+            token="problem",
+            decision="dismissed",
+            evidence="unrelated false alarm",
+            revision=self.base,
+        )
+        self.permit("edit", number=4, head=self.base, body="x", previous="f" * 64, ok=False)
+
+    def test_split_publication_fetches_unmodified_object(self):
+        commit = self.perform(self.permit("commit", message="approved"))["head"]
+        location = "ssh://user@machine/path/to/checkout"
+        self.record(
+            "local",
+            "authorization",
+            **dict(
+                self.grant, location="leader", source=location, actions=["fetch", "push", "create", "attach"]
+            ),
+        )
+        bare = self.root / "bare"
+        self.git("init", "--bare", "-q", str(bare))
+        subprocess.run(["git", "-C", bare, "remote", "add", "origin", ORIGIN], env=self.env, check=True)
+        request = dict(
+            authorization="local",
+            actor="publisher",
+            location="leader",
+            repo=str(bare),
+            action="fetch",
+            source=location,
+            head=commit,
+        )
+
+        def step(**kw):
+            return self.cli("leader", "permit", self.run, "01", data=dict(request, **kw))
+
+        self.cli("leader", "permit", self.run, "01", data=dict(request, source=location + "2"), ok=False)
+        self.assertEqual(self.perform(step())["head"], commit)
+        request.pop("source")
+        self.assertEqual(self.perform(step(action="push"))["head"], commit)
+        self.assertEqual(
+            self.perform(step(action="create", title="Fix", media=self.media, body=self.body))["number"], 4
+        )
+
+    def test_sensitive_attachment_never_enters_tree(self):
+        self.assertEqual(
+            self.cli(
+                "operations", "audit", data=dict(self.audit, excluded_digests=[sha(b"updated")]), ok=False
+            ),
+            None,
+        )
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+
+    def test_receipts_are_required_and_bound_to_the_proof(self):
+        pr = dict(
+            number=4,
+            base="main",
+            parent=self.base,
+            head="c" * 40,
+            tree=self.tree,
+            before_url="https://example.invalid/a",
+            after_url="https://example.invalid/b",
+        )
+        self.record("pr", "pr", ok=False, **pr)
+        pending = self.permit("commit", message="fix")
+        self.record("pr", "pr", ok=False, **pr)
+        bad = dict(
+            intent=pending["intent"],
+            fingerprint=pending["fingerprint"],
+            evidence="wrong tree",
+            action="commit",
+            head="c" * 40,
+            tree=self.base,
+            parent=self.base,
+        )
+        self.record("bad", "receipt", ok=False, **bad)
+        head = self.perform(pending)["head"]
+        self.perform(self.permit("push", head=head))
+        receipt = self.perform(
+            self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
+        )
+        self.record("wrong", "pr", ok=False, **dict(pr, head=head))
+        self.record("wrong", "pr", ok=False, **dict(pr, number=42))
+        result = {k: receipt[k] for k in pr}
+        self.record("pr", "pr", **result)
+        self.assertEqual(self.cli("leader", "plan", self.run)["tip"], head)
+        self.record("fail", "evidence", item="q", verdict="fail", evidence="late finding")
+        self.assertEqual(self.cli("leader", "plan", self.run)["affected_prs"], {"4": [4]})
+        pr = json.loads((self.root / "pr.json").read_text())
+        warning = "Do not merge alone.\n" + pr["body"]
+        self.perform(self.permit("edit", number=4, head=head, previous=receipt["body_digest"], body=warning))
+        self.assertEqual(json.loads((self.root / "pr.json").read_text())["body"], warning)
+
+    def test_failed_application_cannot_be_replayed_even_if_obstacle_disappears(self):
+        head = self.perform(self.permit("commit", message="fix"))["head"]
+        self.perform(self.permit("push", head=head))
+        request = self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
+        path = self.root / "before.png"
+        original = path.read_bytes()
+        path.write_bytes(b"unexpected")
+        self.perform(request, ok=False)
+        path.write_bytes(original)
+        self.perform(request, ok=False)
+        self.assertFalse((self.root / "writes").exists())
+
+    def test_requested_actor_and_commit_metadata(self):
+        request = self.permit("commit", message="approved")
+        result = self.perform(request)
+        self.assertEqual(result["subject"], "approved")
+        self.assertEqual(result["committer"], "Test")
+        self.assertEqual(result["author"], "Test")
+        self.assertEqual(result["tree"], self.tree)
+        self.assertEqual(result["parent"], self.base)
+
+    def test_unapproved_redirect_and_title_drift_block_readback(self):
+        head = self.perform(self.permit("commit", message="test"))["head"]
+        self.perform(self.permit("push", head=head))
+        request = dict(head=head, title="Fix", media=self.media, body=self.body)
+        permit = self.permit("create", **request)
+        (self.root / "redirect").touch()
+        self.perform(permit, ok=False)
+        self.assertTrue((self.root / "pr.json").is_file())
+        self.permit("create", ok=False, **request)
+        self.record(
+            "inspect",
+            "receipt",
+            intent=permit["intent"],
+            fingerprint=permit["fingerprint"],
+            evidence="Creation observed. Repeat only exact readback.",
+        )
+        (self.root / "redirect").unlink()
+        self.perform(self.permit("create", **dict(request, title="Different")), ok=False)
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["create"])
+
+    def test_disallow_ambiguous_capture_slots_before_upload(self):
+        head = self.perform(self.permit("commit", message="test"))["head"]
+        self.perform(self.permit("push", head=head))
+        swapped = "Before ![before](./after.png)\nAfter ![after](./before.png)"
+        request = dict(head=head, title="Fix", media=self.media, body=swapped)
+        self.perform(self.permit("create", **request), ok=False)
+        self.assertFalse((self.root / "pr.json").exists())
+
+    def test_rejected_request_does_not_leave_an_intent(self):
+        self.permit("commit", ok=False)
+        self.permit("commit", message="  ", ok=False)
+        self.permit("commit", message="x", ok=False, extra=True)
+        self.assertEqual(self.cli("leader", "progress", self.run)["pending_writes"], {})
+
+    def test_private_vm_source_cannot_embed_credentials(self):
+        self.record(
+            "secret",
+            "authorization",
+            ok=False,
+            **dict(
+                self.grant, location="leader", source="ssh://user:password@machine/repo", actions=["fetch"]
+            ),
+        )
+        self.record(
+            "drift",
+            "authorization",
+            ok=False,
+            **dict(
+                self.grant, location="leader", source="ssh://user@machine/repo/../other", actions=["fetch"]
+            ),
+        )
+
+    def test_identity_drift_stops_before_staging(self):
+        request = self.permit("commit", message="approved")
+        self.env["GIT_COMMITTER_NAME"] = "Unrelated"
+        self.perform(request, ok=False)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.assertEqual(self.git("write-tree"), self.index)
+
+    def test_pending_pr_edit_must_keep_the_approved_attachments(self):
+        head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.perform(self.permit("push", head=head))
+        receipt = self.perform(
+            self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
+        )
+        edit = dict(number=4, head=head, previous=receipt["body_digest"])
+        self.permit("edit", **edit, body="No captures", ok=False)
+        self.permit(
+            "edit", **edit, body=self.body, media={**self.media, "before": self.media["after"]}, ok=False
+        )
+        self.assertEqual(self.cli("leader", "progress", self.run)["pending_writes"], {})
+
+    def test_late_failure_keeps_incomplete_commit_visible(self):
+        self.perform(self.permit("commit", message="approved"))
+        self.record("bad", "evidence", item="q", evidence="counterexample", verdict="fail")
+        view = self.cli("leader", "progress", self.run)
+        self.assertNotIn("q", view["current_proofs"])
+        self.assertEqual(view["incomplete"]["01"]["observed"], ["verification", "commit"])
+        self.assertFalse(view["incomplete"]["01"]["current"])
+
+    def test_lock_identity_checked_again_before_commit(self):
+        ticket = self.permit("commit", message="approved")
+        lock = self.repo.with_name(self.repo.name + ".lock") / "owner.json"
+        lock.write_text(json.dumps(dict(json.loads(lock.read_text()), run_id="other")))
+        self.perform(ticket, ok=False)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.assertEqual(self.git("write-tree"), self.index)
+
+
+class NoMedia(PublicationFixture):
+    def record(self, key, kind, ok=True, **data):
+        if kind == "verification":
+            data.pop("comparison")
+            data.update(user_perceptible=False, impact_reason="No change to visible behavior.")
+        if kind == "authorization":
+            data["actions"] = [x for x in data["actions"] if x != "attach"]
+        return super().record(key, kind, ok=ok, **data)
+
+    def test_deployed_tools_can_publish_without_capture_support(self):
+        tool = self.bin / "gh"
+        tool.write_text(tool.read_text().replace('print("--attach")', 'print("no flag")'))
+        vm = self.root / "vm"
+        self.cli("operations", "install", data=dict(directory=str(vm)))
+        for cmd in ("operations.py", "verification.py", "publish.py", "vm.py"):
+            subprocess.run(
+                [vm / cmd, "--help"], env=self.env, stdout=subprocess.PIPE, check=True, cwd=self.root
+            )
+
+        def step(action, **data):
+            permit = self.permit(action, **data)
+            out = subprocess.run(
+                [vm / "publish.py", "--apply"],
+                env=self.env,
+                cwd=self.root,
+                input=json.dumps(permit),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(out.returncode, 0, out.stderr)
+            response = json.loads(out.stdout)
+            self.cli("leader", "run-manifest", "record", self.run, "ack-" + action, data=response)
+            return response
+
+        head = step("commit", message="Keep the result stable")["head"]
+        step("push", head=head)
+        receipt = step("create", head=head, title="Stable output", body="Confirmed the existing behavior.")
+        self.record("closed", "pr", **{k: receipt[k] for k in ("number", "base", "parent", "head", "tree")})
+        view = self.cli("leader", "finish", self.run)
+        self.assertEqual(view["tip"], head)
+        self.assertEqual(view["incomplete"], {})
+        self.assertEqual(view["comparisons"], {})
+        self.assertEqual(view["release"]["head"], head)
+        self.cli(
+            "operations",
+            "unlock",
+            data=dict(
+                repo=str(self.repo),
+                context=self.ctx,
+                head=head,
+                branch=BRANCH,
+                tree=self.tree,
+                release=view["release"],
+            ),
+        )
+        self.assertFalse(Path(self.lock["lock"]).exists())

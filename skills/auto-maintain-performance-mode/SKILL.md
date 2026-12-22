@@ -25,7 +25,9 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
-Plot both results on a common scale with units, sample counts, spread, absolute values, and percentage change when defined. Return commands, environment, mechanism, and raw data paths. For perceptible waits, add matched real-time clips when practical, outside timed samples.
+Use `verification.py benchmark` for an assigned schedule or `samples` for recorded observations. Decide whether the workload is representative and the observed gain exceeds noise.
+
+Plot both results on a common scale with units, sample counts, spread, absolute values, and percentage change when defined. Return commands, environment, mechanism, and raw data paths. For perceptible waits, capture matched real-time clips outside timed samples. Report any missing capture.
 
 ## Skip when
 

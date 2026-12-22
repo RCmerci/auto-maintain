@@ -1,0 +1,60 @@
+"""Exercise the public run protocol using its documented JSON inputs."""
+
+import json
+import re
+import unittest
+
+from test_operations import TOOLS, Sandbox
+
+ROOT = TOOLS.parents[2]
+GUIDES = TOOLS.parent / "references"
+
+
+def examples(name):
+    guide = (GUIDES / name).read_text()
+    return [json.loads(s) for s in re.findall(r"\x60{3}json\n(.*?)\n\x60{3}", guide, flags=re.DOTALL)]
+
+
+class ReferenceChecks(unittest.TestCase):
+    def test_local_links_and_json(self):
+        for doc in [ROOT / "README.md", *(ROOT / "docs").glob("*.md"), *(ROOT / "skills").rglob("*.md")]:
+            for target in re.findall(r"\]\(([^)]+)\)", doc.read_text()):
+                if "://" in target or target.startswith(("./before.", "./after.")):
+                    continue
+                filename, _, anchor = target.partition("#")
+                file = (doc.parent / filename).resolve() if filename else doc
+                self.assertTrue(file.exists(), (doc, target))
+                if anchor:
+                    headings = [
+                        re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-")
+                        for h in re.findall(r"^#+ (.+)$", file.read_text(), re.MULTILINE)
+                    ]
+                    self.assertIn(anchor, headings, str(doc))
+        for guide in GUIDES.glob("*.md"):
+            examples(guide.name)
+
+
+class DocumentedFlow(Sandbox):
+    def test_documented_proof_and_private_journal(self):
+        journal = self.root / "example"
+        context, *events = examples("run-tools.md")
+        self.cli("leader", "run-manifest", "init", journal, data=context)
+
+        def save(key, event):
+            self.cli("leader", "run-manifest", "record", journal, key, data=event)
+
+        save("vm-grant", examples("publication.md")[0])
+        save("case", next(e for e in events if e["kind"] == "opportunity" and e["status"] == "candidate"))
+        save("checks", next(e for e in events if e["kind"] == "checklist"))
+        save("02-writer", dict(kind="task", cycle="02", phase="implement", agent="writer"))
+        save("02-frozen", next(e for e in events if e["kind"] == "freeze"))
+        save("02-reader", dict(kind="task", cycle="02", phase="verify", agent="reader"))
+        save("02-result", next(e for e in events if e["kind"] == "result"))
+        save("02-proof", next(e for e in events if e["kind"] == "verification"))
+        save(
+            "02-accepted", next(e for e in events if e["kind"] == "opportunity" and e["status"] == "improved")
+        )
+        self.assertEqual(self.cli("leader", "plan", journal)["unpublished"], ["cancel-search"])
+        self.assertTrue(
+            self.cli("leader", "worker", journal, "brief", data=examples("execution.md")[0])["brief"]
+        )

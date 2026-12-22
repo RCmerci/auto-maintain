@@ -2,6 +2,8 @@
 
 The [leader](../skills/auto-maintain-mode/SKILL.md) assigns several read-only modes during [discovery](../skills/auto-maintain-mode/references/discovery.md) and selects one mode per implementation cycle. Each specialist adds domain guidance to a fresh VM worker's `$poteto-mode` brief. Read only the selected mode and its relevant pstack sources.
 
+Specialists make domain judgments and return evidence. The leader decides priority, scope, acceptance and publication. Use the [measurement commands](../skills/auto-maintain-mode/references/verification.md) only for explicit inputs, reproducible checks and artifact inventories. The leader supplies absolute helper paths because specialist workspaces contain only the pinned skills.
+
 ## Select a mode
 
 | Mode | Choose it when | Reuse from pstack | Evidence for the brief |
@@ -17,11 +19,11 @@ The [leader](../skills/auto-maintain-mode/SKILL.md) assigns several read-only mo
 | [dx](../skills/auto-maintain-dx-mode/SKILL.md) | Developers or agents face reproducible workflow friction | Encode Lessons in Structure, Correct | Clean setup, command output, failure diagnostic |
 | [reliability](../skills/auto-maintain-reliability-mode/SKILL.md) | Crashes, concurrency, or shutdown risk duplicate effects, lost state, or leaks | Make Operations Idempotent, Runtime forensics | Fault point, replay, durable state, effect counts |
 
-In any mode, apply the [product evidence protocol](../skills/auto-maintain-mode/references/product-evidence.md) to every product defect repair or performance claim in addition to the evidence above. Plan captures before edits.
+In any mode, apply the [product evidence protocol](../skills/auto-maintain-mode/references/product-evidence.md) to every code change in addition to the evidence above. Plan captures before edits.
 
 ## Assign a specialist
 
-Follow the [worker protocol](../skills/auto-maintain-mode/references/worker-protocol.md). A specialist receives one role in one mode. The publisher receives neither. Choose one independently reviewable outcome per implementation cycle. The [leader assembles the evidence](../skills/auto-maintain-mode/references/worker-protocol.md#evidence-ownership) from separate role reports.
+Follow the [worker protocol](../skills/auto-maintain-mode/references/worker-protocol.md). A specialist receives one role in one mode. The publisher has a separate role with no specialist mode. Choose one independently reviewable outcome per implementation cycle. The [leader assembles the evidence](../skills/auto-maintain-mode/references/worker-protocol.md#evidence-ownership) from separate role reports.
 
 | Role | Example assignment for the same lifecycle |
 | --- | --- |

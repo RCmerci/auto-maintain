@@ -25,6 +25,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use `verification.py compare` on the assigned package and version maps and `files` on locked inputs. Determine whether the observed graph changes are necessary by tracing consumers.
+
 Show before/after versions and paths, the concrete benefit, installation and build results, and consumer evidence. For removal, show how you ruled out indirect use.
 
 ## Skip when

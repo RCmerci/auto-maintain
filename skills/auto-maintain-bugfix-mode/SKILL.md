@@ -35,9 +35,11 @@ For every user-perceptible fix, the **PR body must include a Before / After comp
 
 ## Evidence
 
+Use the assigned `verification.py compare` fields on matched inputs and `files` to index the captures. Explain why the trigger, control and expected result distinguish this defect.
+
 Return your assigned evidence and a short caption naming the action and observed result. Include revision IDs, steps, commands, exit criteria and limitations. For headless behavior, add the exact input, expected result and its source, actual response or stored state, and the assertion used.
 
-The leader checks both captures for privacy and relevance. Only the authorized publisher uploads approved media. Embed the screenshots or link both playable recordings under **Before** and **After** in the PR body with captions. Check reviewer access and inspect the published comparison. If either side is missing, unsafe, inaccessible or mismatched, report the gap and hold publication and stack advancement. For local-only work, retain both captures privately without uploading.
+Give the leader private paths and digests only. Keep media out of Git. The leader reviews privacy, approves the files for PR description attachments and inspects the rendered result. Report missing, unsafe or mismatched evidence before publication.
 
 ## Skip when
 

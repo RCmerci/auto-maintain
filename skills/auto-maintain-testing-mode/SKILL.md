@@ -27,6 +27,8 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Evidence
 
+Use `verification.py control` to match the approved mutation digest and exact failing test IDs. Inspect each failure to establish that it exercises the intended contract.
+
 Return the protected behavior, production trace or contract, failure and success observations, reproducible inputs, and surviving coverage. Report any real product defect separately with the original expectation intact.
 
 ## Skip when
