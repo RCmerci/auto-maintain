@@ -9,18 +9,21 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 ## Investigate
 
-- Trace one operation. Look for dead code, pass-through wrappers, premature abstractions, repeated logic or validation, derived state stored twice, and unnecessary generics or interfaces.
+- Trace one operation. Look for dead code, pass-through wrappers, premature abstractions, repeated logic or validation, and unnecessary generics or interfaces.
+- In stateful code, [look for redundant state and transitions](references/state-machines.md#investigate), including derived values stored twice.
 - Check retired flags, configuration, fallbacks, compatibility code, obsolete APIs, comments, TODOs, and tests against current callers and requirements.
 - Trace indirect registrations, generated references, and runtime loading. Use `$blast-radius` to test uncertain deletion assumptions.
 
 ## Implement
 
 - Pin outputs, errors, and effects before editing using the equivalence method from `refactoring.md`. Apply `$principle-subtract-before-you-add` and `$principle-laziness-protocol` to remove the smallest complete redundancy.
+- For state machines, [remove only distinctions that cannot affect behavior](references/state-machines.md#implement).
 - For API changes, use `$principle-migrate-callers-then-delete-legacy-apis`. Update callers and remove obsolete paths together. Return cross-module ownership changes to the leader.
 
 ## Verify
 
 - Replay representative normal and error cases on both versions. Compare outputs and relevant side effects. Check indirect consumers and stale references.
+- For state machines, [replay event sequences](references/state-machines.md#verify) across the changed transitions.
 - Use `$principle-minimize-reader-load` to compare the branches, concepts, and mutable state required to explain the operation.
 
 ## Evidence
