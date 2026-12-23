@@ -1,6 +1,6 @@
 # Maintenance operations
 
-All 92 operations below belong to the shared maintenance process. The leader supplies decisions, identity and authorization. Specialists design checks and interpret evidence. Tools accept explicit inputs and return facts or unmet constraints. Keep product commands, fixtures, device management and UI scenarios in the assignment. The inventory does not authorize an action.
+All 89 operations below belong to the shared maintenance process. The leader supplies decisions, identity and authorization. Specialists design checks and interpret evidence. Tools accept explicit inputs and return facts or unmet constraints. Keep product commands, fixtures, device management and UI scenarios in the assignment. The inventory does not authorize an action.
 
 Use the [leader guide](../skills/auto-maintain-mode/references/run-tools.md) for event formats. Commands refer to the [bundled scripts](../skills/auto-maintain-mode/scripts). Event names below are inputs to `leader.py run-manifest record` or observations recorded by the corresponding command.
 
@@ -37,10 +37,7 @@ The agent supplies ratings, dispositions, steering interpretation, consolidation
 | B06 | `leader.py plan` | Eligible queue, supplied ratings and stale revisions |
 | B07 | `opportunity` | Historical coverage, current dispositions and consolidated gaps |
 | B08 | `leader.py progress` | Local snapshot, observation time and outstanding work |
-| B09 | `pages open` | Serialized page number reservation and owner block |
-| B10 | `write-cycle` | Bound numeric page ID, preview and exact note readback |
-| B11 | `pages audit` | All recorded pages and expected entries |
-| B12 | `pages history` | Explicit pages filtered by repository, target and time range |
+| B09 | `note`, `run-manifest show` | Local cycle notes and final reflection with stable event keys |
 
 ## C. Worker lifecycle and resources
 

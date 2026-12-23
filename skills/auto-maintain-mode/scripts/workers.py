@@ -118,8 +118,8 @@ def start(state, spec, record, root):
     key, vm, name = map(label, (spec["task"], spec["vm"], spec["agent"]))
     cycle = spec["cycle"]
     require(
-        cycle in state.pages and key not in state.events and key + "-intent" not in state.events,
-        "Bind a page and reconcile any prior dispatch",
+        key not in state.events and key + "-intent" not in state.events,
+        "Reconcile any prior dispatch",
     )
     require(not state.pending_writes, "Reconcile outstanding external actions")
     clock = window(state.run["started_at"], state.run["deadline"])

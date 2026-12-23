@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan maintenance, journal decisions, inspect GitHub and verify Logseq notes."""
+"""Plan maintenance, journal decisions and inspect GitHub."""
 
 import argparse
 import fcntl
@@ -11,7 +11,6 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pages
 from app_evidence import check_app_evidence, check_urls
 from constraints import instant, read_input, require
 from operations import TOOLS, fingerprints
@@ -50,19 +49,13 @@ def main():
     stack.add_argument("run", type=Path)
     stack.add_argument("--save", help="Event key for an explicit snapshot")
     stack.add_argument("--cycle", help="Cycle of the saved snapshot")
-    for command in ("progress", "finish", "reconcile", "worker", "pages", "permit"):
+    for command in ("progress", "finish", "reconcile", "worker", "permit"):
         sub = commands.add_parser(command)
         sub.add_argument("run", type=Path)
         if command == "worker":
             sub.add_argument("action", choices=["brief", "start", "status", "stop", "cleanup", "release"])
-        if command == "pages":
-            sub.add_argument("action", choices=["open", "audit", "history"])
         if command == "permit":
             sub.add_argument("cycle")
-    write = commands.add_parser("write-cycle")
-    write.add_argument("run", type=Path)
-    write.add_argument("key")
-    write.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     root = args.run
     op = getattr(args, "operation", None)
@@ -119,10 +112,6 @@ def main():
             record(args.key, read_input())
         elif args.command == "plan":
             print(json.dumps(state.plan(datetime.now(timezone.utc)), ensure_ascii=False, indent=2))
-        elif args.command == "write-cycle":
-            pages.write_cycle(state, args.key, args.apply)
-        elif args.command == "pages":
-            print(json.dumps(pages.execute(state, args.action, read_input(), record), ensure_ascii=False))
         elif args.command == "worker":
             from workers import execute
 

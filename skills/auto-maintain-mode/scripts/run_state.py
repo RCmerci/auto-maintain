@@ -9,11 +9,6 @@ from decisions import Evidence, authorization, claim
 
 def context(data):
     label(data["run_id"])
-    graph = text_field(data, "graph")
-    require(
-        graph == graph.strip() and len(graph.splitlines()) == 1 and not graph.startswith("-"),
-        "Select one exact memory graph",
-    )
     require(re.fullmatch(r"[a-zA-Z0-9.-]+", data["host"]), "Invalid GitHub host")
     require(re.fullmatch(r"[\w.-]+/[\w.-]+", data["repo"]), "Invalid repo")
     require(
@@ -41,19 +36,13 @@ PRIORITIES = ("regression", "critical", "explore", "normal", "marginal")
 RATINGS = {"low": 0, "medium": 1, "high": 2}
 
 
-def note_text(key, note):
-    require(re.fullmatch(r"maintain-cycle-[0-9]{4,}", note["page"]), "Invalid cycle page")
+def validate_note(note):
     require(isinstance(note["lines"], list) and note["lines"], "Missing note lines")
-    lines = []
     for line in [note["title"], *note["lines"]]:
         require(
             isinstance(line, str) and line.strip() and len(line.splitlines()) == 1 and line == line.strip(),
-            "Use one nonempty line per block",
+            "Use a single nonempty line for the title and each note entry",
         )
-        line = re.sub(r"(?<!\w)#([0-9]+)", r"PR \1", line)
-        require("#" not in line, "Use plain PR numbers and omit inline tags")
-        lines.append(line)
-    return f"{lines[0]}（{key}）", lines[1:]
 
 
 def elapsed(intervals):
@@ -114,7 +103,6 @@ class RunState:
         self.prs = {}
         self.media = {}
         self.active = []
-        self.pages = {}
         self.events = {}
         self.items = {}
         self.versions = {}
@@ -198,20 +186,8 @@ class RunState:
             else:
                 require(not self.active, "Only refresh an unstacked baseline")
             self.tip = self.baseline = event["base"]
-        elif kind == "page":
-            name, page_id = event["page"], event["page_id"]
-            require(
-                re.fullmatch(r"maintain-cycle-[0-9]{4,}", name) and type(page_id) is int and page_id > 0,
-                "Invalid page binding",
-            )
-            require(
-                cycle not in self.pages and all(name != n and page_id != i for n, i in self.pages.values()),
-                "Cycle or page already bound",
-            )
-            self.pages[cycle] = (name, page_id)
         elif kind == "note":
-            require(self.pages[cycle][0] == event["page"], "Wrong cycle page")
-            note_text(key, event)
+            validate_note(event)
         elif kind == "triage":
             self.triage(event)
         elif kind == "upstream":
@@ -292,7 +268,7 @@ class RunState:
         elif kind in ("discovery_start", "discovery_end"):
             self.discovery.record(key, event)
         else:
-            require(kind in ("resource", "evidence", "phase", "finding", "allocation"), "Unknown run event")
+            require(kind in ("resource", "evidence", "phase", "finding"), "Unknown run event")
         self.events[key] = event
         return True
 

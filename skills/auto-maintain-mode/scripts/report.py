@@ -70,7 +70,7 @@ def progress(state):
         events=len(state.events),
         tasks=len(tasks),
         prs=len(state.prs),
-        pages=len(state.pages),
+        notes=sum(e["kind"] == "note" for e in state.events.values()),
         current=Counter(i["status"] for i in state.items.values()),
     )
     plan = state.plan(now)
@@ -98,7 +98,6 @@ def progress(state):
         counts=counts,
         release=release,
         comparisons={c: state.events[k] for c, k in state.media.items()},
-        pages=state.pages,
         open_phase=phases[-1] if phases else None,
         outstanding=outstanding,
         overdue=overdue,

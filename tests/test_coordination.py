@@ -92,7 +92,6 @@ print(json.dumps(dict(result=out)))
         self.assertFalse((self.root / "sent").exists())
 
     def test_confirm_exit_before_release_and_never_resend(self):
-        self.record("binding", "page", page="maintain-cycle-0001", page_id=12)
         self.worker_call("start", helper_sha256="a" * 64, ok=False)
         self.worker_call("start")
         self.worker_call("start", ok=False)
@@ -125,7 +124,6 @@ print(json.dumps(dict(result=out)))
         self.assertEqual(final["tasks"]["case1"]["status"], "released")
 
     def test_stale_investigation_and_concurrent_roles(self):
-        self.record("binding", "page", page="maintain-cycle-0001", page_id=12)
         self.record(
             "idea",
             "opportunity",
@@ -152,60 +150,6 @@ print(json.dumps(dict(result=out)))
         self.record("another", "task", phase="implement", agent="b", vm="vm1", pane="q", paths=["src2"])
         facts = self.cli("leader", "reconcile", self.run, data={"workers": [], "head": BASE}, ok=False)
         self.assertIn("head", facts["differences"])
-
-
-class Pages(Sandbox):
-    def test_missing_graph_is_not_an_implicit_destination(self):
-        self.cli(
-            "leader", "run-manifest", "init", self.root / "unknown", data=dict(self.ctx, graph=" "), ok=False
-        )
-        self.cli("leader", "pages", self.run, "audit", data={"graph": "other"}, ok=False)
-
-    def test_serial_allocation_history_and_readback(self):
-        self.fake(
-            "logseq",
-            """
-assert args[args.index("--graph")+1]=="Temporary maintenance graph"
-p=root/"page"
-if args[0]=="query":
-    out={"result":[[5,"maintain-cycle-0009"]]+([[6,"maintain-cycle-0010"]] if p.exists() else [])}
-elif args[:2]==["upsert","page"]:
-    assert not p.exists()
-    p.write_text(json.dumps({"db/id":6,"block/name":args[args.index("--page")+1],"block/children":[]}))
-    out={}
-elif args[0]=="show":
-    out={"root":json.loads(p.read_text())}
-else:
-    assert args[:2]==["upsert","block"]
-    heading,*lines=args[args.index("--blocks")+1].splitlines()
-    page=json.loads(p.read_text())
-    page["block/children"].append({"block/title":heading[2:],
-        "block/children":[{"block/title":l[4:]} for l in lines]})
-    p.write_text(json.dumps(page))
-    out={}
-print(json.dumps(dict(status="ok",data=out)))
-""",
-        )
-        spec = dict(cycle="01", lines=["测试环境"])
-        for _ in range(2):
-            result = self.cli("leader", "pages", self.run, "open", data=spec)
-            self.assertEqual(result["page"], "maintain-cycle-0010")
-        self.record("note", "note", title="检查", page=result["page"], lines=["完成"])
-        self.cli("leader", "pages", self.run, "audit", data={}, ok=False)
-        self.cli("leader", "write-cycle", self.run, "note", "--apply")
-        self.cli("leader", "pages", self.run, "audit", data={})
-        history = self.cli("leader", "pages", self.run, "history", data={"pages": [result["page"]]})
-        self.assertIn("完成", str(history))
-        page = self.root / "page"
-        original = json.dumps(json.loads(page.read_text()), ensure_ascii=False)
-        page.write_text(original.replace("测试环境", "changed"))
-        self.cli("leader", "pages", self.run, "audit", data={}, ok=False)
-        page.write_text(original.replace("开始 ", "Unknown "))
-        history = self.cli("leader", "pages", self.run, "history", data={"pages": [result["page"]]})
-        self.assertEqual(history["matches"], [])
-        self.assertIn(result["page"], history["unclassified"])
-        page.write_text(original.replace("demo", "other"))
-        self.cli("leader", "pages", self.run, "audit", data={}, ok=False)
 
 
 class ManagedCache(Sandbox):

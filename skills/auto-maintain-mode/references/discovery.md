@@ -4,7 +4,7 @@ A discovery cycle answers bounded questions on one confirmed revision. The leade
 
 ## Choose the questions
 
-Start with repository structure, real user operations, recent changes, known failures and previous Logseq coverage. Name concrete areas such as editor input, search or worker startup. Use stable area names across runs. Separate the area from the mode. Reviewing cancellation in an editor and measuring input latency cover different modes in one area.
+Start with repository structure, real user operations, recent changes, known failures and coverage from any available local journals for this repository and branch. Name concrete areas such as editor input, search or worker startup. Use stable area names across runs. Separate the area from the mode. Reviewing cancellation in an editor and measuring input latency cover different modes in one area.
 
 Consider the following signals even when the backlog already contains bugs. Pick questions that could change what ships or how the project is maintained.
 
@@ -35,5 +35,5 @@ When the repository has interacting lifecycles and measurable hot paths, include
 - Deduplicate the same root cause across reports. Choose the mode whose evidence best demonstrates the outcome. Keep a transition failure under state-machine and a measured bottleneck under performance even when either could be described as a bug. Use the specialist's implementation and verification requirements.
 - Compare the next actionable change with the highest-value unexamined risk. Add fresh questions when evidence points to a new area, a mode remains neglected or recent work keeps returning to one subsystem. Keep ordinary bugs in the pool while exploring. Reopen completed questions only with changed evidence, assumptions or code.
 - Follow the [leader's priorities](../SKILL.md#select-the-next-cycle). A serious regression in the stack suspends unrelated dispatch. Record it as a regression opportunity alongside the review decision, including when blocked. After addressing urgent work, resume the strongest deferred investigation that fits. Limit new questions to the remaining exploration budget unless fresh evidence justifies reallocating time.
-- Record the selection, best alternative, rationale and budget tradeoff on the cycle page. A planned question authorizes investigation only. Before implementation confirm a real opportunity, a current baseline, acceptance criteria, verification cost and enough time to finish safely.
+- Record the selection, best alternative, rationale and budget tradeoff in the journal for this cycle. A planned question authorizes investigation only. Before implementation confirm a real opportunity, a current baseline, acceptance criteria, verification cost and enough time to finish safely.
 - At wrap-up save the most useful evidence, coverage by area and mode, remaining risks and deferred questions with their prerequisites. Review these on the next run. Prior coverage helps avoid repetition and expires as the relevant code or assumptions change.

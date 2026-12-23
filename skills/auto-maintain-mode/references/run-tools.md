@@ -1,12 +1,12 @@
 # Run tools
 
-Use Python 3.9+ on Unix and the scripts bundled with the leader. No package installation is needed. The local leader owns the journal, GitHub reads and the real Logseq graph. Only VM workers run product tests. Keep commands and evidence free of credentials.
+Use Python 3.9+ on Unix and the scripts bundled with the leader. No package installation is needed. The local leader owns the private journal and performs GitHub reads. Only VM workers run product tests. Keep commands and evidence free of credentials.
 
-Start with [preflight](execution.md#preflight). Record the target and clock, bind the cycle page, select and [dispatch](execution.md#worker-lifecycle) a role, inspect [observations](verification.md), record any accepted proof, then request [publication](publication.md) one operation at a time. Use [recovery and closeout](#recovery-and-closeout) after interruption.
+Start with [preflight](execution.md#preflight). Record the target, clock and cycle context, select and [dispatch](execution.md#worker-lifecycle) a role, inspect [observations](verification.md), record any accepted proof, then request [publication](publication.md) one operation at a time. Use [recovery and closeout](#recovery-and-closeout) after interruption.
 
 ## Leader journal
 
-Set `leader` to the absolute path of [leader.py](../scripts/leader.py) and `run` to a new persistent local directory outside any checkout. Supply JSON on stdin. Record the real GitHub repository ID, original target commit, specialist pin, absolute `started_at` and `deadline` with time zones, and authorization scope. Pin the leader-selected memory `graph` at initialization. Later calls use this exact name for every page operation. An authorization record documents an existing decision. It never grants permission.
+Set `leader` to the absolute path of [leader.py](../scripts/leader.py) and `run` to a new persistent local directory outside any checkout. Supply JSON on stdin. Record the real GitHub repository ID, original target commit, specialist pin, absolute `started_at` and `deadline` with time zones, and authorization scope. An authorization record documents an existing decision. It never grants permission.
 
 ```sh
 "$leader" run-manifest init "$run" < context.json
@@ -18,7 +18,7 @@ Use real values in place of these illustrative IDs. Include `required_checks` as
 
 ```json
 {
-  "run_id": "demo", "graph": "Lambda RTC", "host": "github.com", "repo": "owner/repo", "repo_id": 123,
+  "run_id": "demo", "host": "github.com", "repo": "owner/repo", "repo_id": 123,
   "branch": "main", "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "skills_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "started_at": "2027-01-01T13:00:00Z", "deadline": "2027-01-01T18:00:00Z",
@@ -34,9 +34,9 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | --- | --- |
 | `phase` | The current phase and the leader's rationale |
 | `authorization`, `intent`, `receipt` | [Scoped decisions and operation readbacks](publication.md#authority) |
-| `allocation`, `stack` | Saved by page allocation and explicit stack snapshots |
+| `stack` | Explicit stack snapshot |
 | `steer` | [User request](#steering) for the next eligible cycle |
-| `page`, `note` | Permanent [cycle binding and entries](#cycle-notes) |
+| `note` | [Cycle notes and final reflection](#cycle-notes) |
 | `discovery_start`, `discovery_end` | [Discovery intervals](#discovery-time) |
 | `task`, `observation`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
 | `evidence`, `finding` | Parent, candidate, index, verified tree, artifacts, replay paths and hashes, affected PRs, diagnosis and remaining risk |
@@ -114,7 +114,7 @@ Run `"$leader" plan "$run"` after [stack inspection](#stack-inspection) and befo
 - `tip` is the last recorded base or PR head. For `needs_recheck`, revalidate at the confirmed tip and record fresh evidence before selection.
 - `holds` lists regression items and blocking review tokens. Only their repairs can be queued. An unlinked blocking token pauses dispatch. A lowered priority, deferral or blockage preserves the hold. Release a regression with a verified, published improvement or a `no_change` event with `resolution` set to `disproved`, current tip `revision` and concrete `evidence`. Resolve review tokens separately. `gaps` retains blocked and deferred work.
 - `unpublished` lists independently verified improvements still missing a matching PR. Reconcile publication before proceeding.
-- `modes` covers all ten modes. `areas` shows each recorded area by mode. Unexamined pairs are `unexplored`. Coverage preserves the strongest completed result during this run. It never certifies current correctness or replaces fresh baseline checks. Load prior runs' context from Logseq separately.
+- `modes` covers all ten modes. `areas` shows each recorded area by mode. Unexamined pairs are `unexplored`. Coverage preserves the strongest completed result during this run. It never certifies current correctness or replaces fresh baseline checks. Review available [local history](#cycle-notes) separately.
 
 ## Independent verification
 
@@ -212,7 +212,7 @@ For an immutable dependency cache prepare `inputs.json` with nonempty fingerprin
 
 Create disposable compiler caches with `"$vm" scratch-manager cache "$task" build`. Both creation and seeding register the directory identity. After worker exit obtain the [cleanup record](execution.md#worker-lifecycle). For selective disposal supply the absolute `task`, registered names in `paths` and the exact `clearance` object. Review `"$vm" cache-preview < caches.json > preview.json` and use only that unchanged manifest with `"$vm" cache-release < preview.json`. Retain evidence separately.
 
-For Logseq tests use an absolute executable path, or `run-isolated --node node TASK CASE /absolute/cli.js ...`. Reuse the same case name only for operations sharing a graph root. The runner sets a private HOME, temporary directory and CLI root, injects an explicit root argument and refuses overrides. Select the isolated test graph by name. Prefer a permitted, sanitized copy of real data. Keep the live memory graph outside the test environment. Keep imports and outputs in approved paths. This process wrapper does not sandbox arbitrary code, filesystem paths or network access.
+For Logseq tests use an absolute executable path, or `run-isolated --node node TASK CASE /absolute/cli.js ...`. Reuse the same case name only for operations sharing a graph root. The runner sets a private HOME, temporary directory and CLI root, injects an explicit root argument and refuses overrides. Select the isolated test graph by name. Prefer a permitted, sanitized copy of real data. Keep live graphs outside the test environment. Keep imports and outputs in approved paths. This process wrapper does not sandbox arbitrary code, filesystem paths or network access.
 
 Even after setup errors stop only the servers created by this task. Run the exact list command above for every used case, serially, after all other commands. The wrapper records empty results for cleanup. After workers and consumers exit, the leader checks service ownership, remaining processes and retained artifacts, then runs `"$vm" scratch-manager release "$task" < clearance.json > released.json`. Only the matching disposable work directory is removed. Preserve uncertain resources and record the gap.
 
@@ -230,29 +230,30 @@ Each script receives a private HOME, CLI root, temporary directory, `REPO`, `VM_
 
 ## Cycle notes
 
-Use `"$leader" pages "$run" open` with `cycle` and a `lines` array containing the leader's single-line context entries for the checkout, workspace, environment and decisions. Use Chinese prose for live memory. Allocation serializes through one leader-host lock for `Lambda RTC`. Keep one allocation host for the graph. It reserves the next number, writes the ownership block and binds the exact page ID after readback. If interrupted, reread the reservation and page. Never adopt conflicting existing content.
-
-Record a `note` event with its cycle, exact bound `page` name, Chinese `title` and an array of single-line Chinese `lines`. Use one entry per logical section. Keep PR references in plain text. Hash-number references are rendered as PR numbers. Other hashes are rejected to avoid implicit tags.
+Record context, decisions and outcomes as `note` events in the local journal. Use the numeric cycle string from the assignment, a single-line `title` and a nonempty array of single-line strings in `lines`. Keep formal approvals, evidence and verification in their respective events.
 
 ```sh
-"$leader" write-cycle "$run" 01-outcome
-"$leader" write-cycle "$run" 01-outcome --apply
+"$leader" run-manifest record "$run" 01-outcome <<'JSON'
+{
+  "kind": "note", "cycle": "01", "title": "Search cancellation",
+  "lines": ["No stale results after cancellation.", "Repeat with a larger index next run."]
+}
+JSON
+"$leader" run-manifest show "$run"
 ```
 
-Both commands recheck the live page name, ID and run owner. The first command previews the entry. The second appends to the verified page ID in `Lambda RTC` and checks the saved child blocks. A matching entry key and body are a no-op. Reconcile conflicts or uncertain writes before retrying. Use the normal structured Logseq procedure for content requiring deeper nesting or verbatim code.
-
-Use `pages "$run" audit` with `{}` to check all allocated pages and note entries. Use `pages "$run" history` with a `pages` array and optional absolute `since` and `until` timestamps to read records matching this repository and target. The time range includes its start and excludes its end. Treat ambiguous pages as unclassified.
+Read the saved entry by key under `events`. Record the final reflection before the last stack snapshot so the snapshot stays current. For prior runs, use `run-manifest show` on available local run directories. Match the GitHub host, repository ID and target branch in `context` before reviewing past coverage and notes. Proceed with fresh discovery when no matching history exists.
 
 ## Recovery and closeout
 
 ```sh
 "$leader" progress "$run"
 "$leader" reconcile "$run" < observed.json
-printf '%s\n' '{}' | "$leader" pages "$run" audit
+"$leader" run-manifest show "$run"
 "$leader" check-stack "$run" --save 02-stack --cycle 02
 "$leader" finish "$run"
 ```
 
 - Progress is local and read-only. It includes lifecycle times, holds and affected PRs, current proof keys, historical coverage, open obligations, unpublished stages, next inspection targets and the last saved stack observation. A later journal event marks the snapshot stale. Always check the timestamp.
 - Supply live `run_id`, `repo_id`, `head`, `upstream`, `lock_owner`, `last_event`, `dirty`, the active branch-to-SHA map `refs` and a `workers` list of objects with `vm`, `agent` and `pane`. Reconcile differences and uncertain writes against the actual checkout, transcript and service readbacks. Verify VM tools separately.
-- Finish reports facts only. Check the saved branch order, CI, comparison links, pending requests, gaps and any missing or stale observations. An outstanding worker, open discovery interval or uncertain operation prevents a release record. Inspect the final checkout and [unlock](execution.md#checkout) only when reconciled. The leader decides the stop reason, writes the reflection and reports remaining risks.
+- Finish reports facts only. Check the saved branch order, CI, comparison links, pending requests, gaps and any missing or stale observations. An outstanding worker, open discovery interval or uncertain operation prevents a release record. Inspect the final checkout and [unlock](execution.md#checkout) only when reconciled. The leader reports the stop reason and remaining risks.

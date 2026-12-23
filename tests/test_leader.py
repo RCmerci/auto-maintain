@@ -20,7 +20,7 @@ class LeaderTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.run = self.root / "run"
-        self.context = dict(run_id="demo", graph="Lambda RTC", host="github.com", repo="a/b", repo_id=42,
+        self.context = dict(run_id="demo", host="github.com", repo="a/b", repo_id=42,
                             branch="main", base=BASE, skills_sha=BASE, started_at="2026-01-01T11:00:00Z",
                             deadline="2026-01-01T12:00:00Z", authorization="VM only")
         self.call("run-manifest", "init", self.run, data=self.context)
@@ -425,16 +425,24 @@ class LeaderTest(unittest.TestCase):
                          revision=HEAD, cycle="02", impact="high")
         self.assertEqual(self.plan()["queue"][0]["item"], "bug")
 
-    def test_cycle_page_binding_is_unique_and_immutable(self):
-        self.record("bind", "page", page="maintain-cycle-0007", page_id=21)
-        self.record("other", "page", cycle="02", page="maintain-cycle-0008", page_id=22)
-        self.record("rename", "page", page="maintain-cycle-0009", page_id=23, success=False)
-        self.record("reuse", "page", cycle="03", page="maintain-cycle-0007", page_id=24,
-                    success=False)
-        self.record("reuse-id", "page", cycle="03", page="maintain-cycle-0010", page_id=22,
-                    success=False)
-        self.record("wrong", "note", title="验收", lines=["第一轮"], page="maintain-cycle-0008",
-                    success=False)
+    def test_cycle_notes_survive_replay_and_closeout(self):
+        note = dict(title="Verification", lines=["Replayed #123", "No stale results"])
+        for _ in range(2):
+            self.record("proof", "note", **note)
+        self.record("proof", "note", cycle="02", success=False, **note)
+        self.record("reflection", "note", cycle="02", title="Reflection", lines=["Check startup next"])
+        final = json.loads(self.call("finish", self.run))
+        self.assertEqual(final["counts"]["notes"], 2)
+        self.assertEqual(final["release"]["last_event"], "reflection")
+        events = json.loads(self.call("run-manifest", "show", self.run))["events"]
+        self.assertEqual(events["proof"], dict(kind="note", cycle="01", **note))
+        self.assertEqual(events["reflection"]["cycle"], "02")
+
+    def test_invalid_notes_leave_journal_unchanged(self):
+        for title, lines in [(" ", ["text"]), ("Result", []), ("Result", [" "]),
+                             ("Result", "text"), ("Result", ["one\ntwo"])]:
+            self.record("result", "note", title=title, lines=lines, success=False)
+        self.assertEqual(json.loads(self.call("run-manifest", "show", self.run))["events"], {})
 
     def test_specialist_discovery_competes_with_known_bugs(self):
         self.opportunity("bug", "one", "bugfix", "export", "normal", "candidate")
@@ -487,44 +495,6 @@ class LeaderTest(unittest.TestCase):
             self.opportunity(key, "query", mode, "search", priority, status, evidence=proof,
                              success=False)
         self.assertEqual(self.plan()["modes"]["performance"], "unexplored")
-
-    def test_cycle_writes_require_ownership_and_readback(self):
-        self.record("page", "page", page="maintain-cycle-0001", page_id=12)
-        self.record("proof", "note", page="maintain-cycle-0001", title="验收", lines=["检查 #123，完成"])
-        self.fake("logseq", """
-args = sys.argv[1:]
-assert args[args.index("--graph")+1] == "Lambda RTC"
-p = Path("page")
-root = json.loads(p.read_text())
-if args[0] == "show":
-    print(json.dumps(dict(status="ok", data=dict(root=root))))
-else:
-    assert args[:2] == ["upsert", "block"]
-    assert not Path("written").exists()
-    text = args[args.index("--blocks")+1]
-    Path("written").write_text(text)
-    heading, body = text.splitlines()
-    root["block/children"].append({"block/title":heading[2:],
-        "block/children":[{"block/title":body[4:]}]})
-    p.write_text(json.dumps(root))
-    print(json.dumps(dict(status="ok")))
-""")
-        def owner(run_id, page_id=12):
-            self.root.joinpath("page").write_text(json.dumps({
-                "block/name":"maintain-cycle-0001", "db/id":page_id, "block/children":[
-                    {"block/title":"运行上下文", "block/children":[
-                        {"block/title":f"run_id {run_id}，github.com"}]}]}))
-        args = ["write-cycle", self.run, "proof"]
-        owner("demo-other")
-        self.call(*args, "--apply", success=False)
-        owner("demo", 13)
-        self.call(*args, "--apply", success=False)
-        owner("demo")
-        self.assertIn("PR 123，", self.call(*args))
-        self.assertFalse((self.root / "written").exists())
-        self.call(*args, "--apply")
-        self.call(*args, "--apply")
-        self.assertNotIn("#", self.root.joinpath("written").read_text())
 
     def stack_fixture(self, kind="recordings"):
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")

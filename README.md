@@ -17,7 +17,7 @@ ln -s "$PWD/skills/auto-maintain-mode" "$skills_dir/"
 ## Prerequisites
 
 - Use Python 3.9+ and Git on both Unix hosts. The leader needs an authenticated GitHub CLI with `gh api --paginate --slurp` support for read-only stack inspection.
-- The leader runs inside Herdr with `herdr`, `herdr-leader-mode`, `logseq-cli`, and `reflect`. The Logseq CLI needs access to the `Lambda RTC` graph.
+- The leader runs inside Herdr with `herdr`, `herdr-leader-mode` and `reflect`.
 - A verified Herdr VM runs pi workers with an isolated checkout and `poteto-mode` including its `worker.md`. The VM publisher normally commits, pushes and opens PRs. If only the local Codex host has GitHub write access, [split publication](skills/auto-maintain-mode/SKILL.md#publication-plan) requires explicit user authorization. The VM still creates the commit.
 - Before discovery, Codex [pins the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub in a separate pi workspace for each run on each VM. Resuming a run reuses the recorded commit. The VM also needs the [pstack skills used by the selected mode](docs/worker-modes.md).
 - For every code change, [exercise the affected operation in the running web app, desktop app or simulator](skills/auto-maintain-mode/references/product-evidence.md#exercise-the-running-app). Tests, applicable TLA+/TLC checks and review complement this mandatory check. For approved captures, the publishing host needs `gh pr create --attach` or `gh pr edit --attach` for the selected operation and `curl` for readback. [Attach media to the PR description](skills/auto-maintain-mode/references/publication.md#attachments) only. Keep captures outside all Git repositories.
@@ -33,7 +33,7 @@ $auto-maintain-mode 1h https://github.com/OWNER/REPO
 
 The [explicit URL takes precedence](skills/auto-maintain-mode/SKILL.md#target-repository). The duration is an upper bound. The leader stops early when there is no worthwhile work and reports PRs in merge order.
 
-In the `Lambda RTC` graph, the leader writes cycle records and the final reflection in Chinese.
+The leader saves cycle notes and the final reflection in the [private local journal](skills/auto-maintain-mode/references/run-tools.md#cycle-notes) at `$run/run.json`. Keep the run directory outside the checkout for recovery and future reviews.
 
 ### During a run
 
@@ -54,10 +54,10 @@ Use [leader.py plan](skills/auto-maintain-mode/references/run-tools.md#opportuni
 
 ## Operation and recovery
 
-The [run tools](skills/auto-maintain-mode/references/run-tools.md) keep a private event journal, check the PR stack and append verified cycle notes. Before selecting another change, inspect reviews and prioritize regressions introduced by earlier PRs. The leader reports which changes depend on later repairs and whether the stack was tested with current upstream changes.
+The [run tools](skills/auto-maintain-mode/references/run-tools.md) validate journal entries and check the PR stack. Before selecting another change, inspect reviews and prioritize regressions introduced by earlier PRs. The leader reports which changes depend on later repairs and whether the stack was tested with current upstream changes.
 
 On the VM, isolate each task's disposable work from its evidence. Use the [candidate script](skills/auto-maintain-mode/references/candidate-tree.md) for every change. Replay relevant earlier scenarios and check the destination's identity, content and resolved references for data transfers. Confirm private test servers have stopped before reclaiming work.
 
 ## Test the protocols
 
-Run `python3 -B -m unittest discover -s tests` from the repository root. The offline tests exercise isolation, replay drift, recovery, stack inspection and note ownership using temporary Git repositories and local bare remotes. Test doubles stand in for GitHub, attachment downloads, SSH, Herdr and Logseq. No account, active VM or external publication is required.
+Run `python3 -B -m unittest discover -s tests` from the repository root. The offline tests exercise isolation, replay drift, recovery, stack inspection and local cycle notes using temporary Git repositories and local bare remotes. Test doubles stand in for GitHub, attachment downloads, SSH and Herdr. No account, active VM or external publication is required.

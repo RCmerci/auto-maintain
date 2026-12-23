@@ -54,7 +54,6 @@ class Sandbox(unittest.TestCase):
             host=HOST,
             repo="owner/repo",
             repo_id=78,
-            graph="Temporary maintenance graph",
             branch="main",
             base=self.base,
             skills_sha=BASE,
