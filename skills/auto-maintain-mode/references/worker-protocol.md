@@ -27,13 +27,17 @@ Use the [worker commands](execution.md#worker-lifecycle) to preview the exact as
 
 For app work, supply the [user operation](product-evidence.md#exercise-the-running-app), platform, expected build, access method, fixture, starting state, controls, actions, visible result and persisted effects. Assign `capture` only to the role responsible for the artifact. Keep authentication, private content and unrelated windows outside every capture. Verify the attachment route before edits. If a new impact appears, obtain its parent baseline and update the assignment first.
 
+For a state machine simplification, require equivalent behavior by default. If a minor difference is clearly justified from the user's perspective, specify the affected action, expected change and rationale in the implementer and verifier briefs. Require equivalence elsewhere.
+
 For repairs supply the [replay contract](product-evidence.md#hand-off-a-bug-replay) and assign the matching side of the comparison. Include relevant tests, TLA+/TLC checks and limits. Workers explain the meaning of results. They never change a pass criterion, approve the final change or publish. Keep the [one-operation handoff](publication.md#one-operation) separate from specialist briefs.
 
 Pass only the relevant history. Revisit a prior finding when the code, evidence, or assumptions have changed. Return unrelated findings as separate backlog items.
 
 ## Reuse pstack
 
-Read the assigned role's sources as needed. Resolve skill directories beside the VM's `poteto-mode` and playbooks under its `playbooks/` directory. Use the relevant local methods only. Do not initiate panels, nested workflows, commits, pushes, PRs, external messages, host tool installations, or skill edits. Report missing prerequisites and conflicting steps to the leader. A workflow's broader permissions never override the brief.
+Read the assigned role's sources as needed. Resolve skill directories beside the VM's `poteto-mode` and playbooks under its `playbooks/` directory. Use the relevant local methods only. Do not initiate panels, nested workflows, commits, pushes, PRs, external messages, or skill edits. Report missing prerequisites and conflicting steps to the leader. A workflow's broader permissions never override the brief.
+
+When a task uses `$statechart`, include permission in the brief for the skill to install its required dependencies on the assigned VM, including Java and TLC via mise. Keep models and outputs in private scratch space. Other host tool installations remain out of scope.
 
 ## Evidence ownership
 

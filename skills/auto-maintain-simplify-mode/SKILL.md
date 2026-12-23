@@ -1,6 +1,6 @@
 ---
 name: auto-maintain-simplify-mode
-description: Use in an assigned auto-maintain cycle to investigate, implement, or verify local simplifications that preserve observable behavior and ownership.
+description: Use in an assigned auto-maintain cycle to investigate, implement, or verify local simplifications that preserve ownership and default to equivalent behavior.
 ---
 
 # Remove a concept a maintainer must track
@@ -17,12 +17,12 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 ## Implement
 
 - Pin outputs, errors, and effects before editing using the equivalence method from `refactoring.md`. Apply `$principle-subtract-before-you-add` and `$principle-laziness-protocol` to remove the smallest complete redundancy.
-- For state machines, [remove only distinctions that cannot affect behavior](references/state-machines.md#implement).
+- For state machines, [apply the user-facing equivalence criteria](references/state-machines.md#implement).
 - For API changes, use `$principle-migrate-callers-then-delete-legacy-apis`. Update callers and remove obsolete paths together. Return cross-module ownership changes to the leader.
 
 ## Verify
 
-- Replay representative normal and error cases on both versions. Compare outputs and relevant side effects. Check indirect consumers and stale references.
+- Replay representative normal and error cases on the frozen candidate against the parent baseline. Compare outputs and relevant side effects. Check indirect consumers and stale references.
 - For state machines, [replay event sequences](references/state-machines.md#verify) across the changed transitions.
 - Use `$principle-minimize-reader-load` to compare the branches, concepts, and mutable state required to explain the operation.
 
@@ -30,7 +30,7 @@ Under `$poteto-mode`, follow your assigned role and supply only its share of the
 
 Use `verification.py compare` for declared outputs and effects and `scan` for known references. Review reachability, observable behavior and the remaining maintenance cost yourself.
 
-Name what a future contributor no longer needs to understand. Return the before/after path, evidence of safe removal, and equivalence results.
+Name what a future contributor no longer needs to understand. Return the before/after path, evidence of safe removal, and comparison results. Identify any intentional behavior change and its user-facing rationale.
 
 ## Skip when
 
