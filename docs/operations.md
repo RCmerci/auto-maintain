@@ -1,6 +1,6 @@
 # Maintenance operations
 
-All 89 operations below belong to the shared maintenance process. The leader supplies decisions, identity and authorization. Specialists design checks and interpret evidence. Tools accept explicit inputs and return facts or unmet constraints. Keep product commands, fixtures, device management and UI scenarios in the assignment. The inventory does not authorize an action.
+The operations below belong to the shared maintenance process. The leader supplies decisions, identity and authorization. Specialists design checks and interpret evidence. Tools accept explicit inputs and return facts or unmet constraints. Keep product commands, fixtures, device management and UI scenarios in the assignment. The inventory does not authorize an action.
 
 Use the [leader guide](../skills/auto-maintain-mode/references/run-tools.md) for event formats. Commands refer to the [bundled scripts](../skills/auto-maintain-mode/scripts). Event names below are inputs to `leader.py run-manifest record` or observations recorded by the corresponding command.
 
@@ -38,6 +38,9 @@ The agent supplies ratings, dispositions, steering interpretation, consolidation
 | B07 | `opportunity` | Historical coverage, current dispositions and consolidated gaps |
 | B08 | `leader.py progress` | Local snapshot, observation time and outstanding work |
 | B09 | `note`, `run-manifest show` | Local cycle notes and final reflection with stable event keys |
+| B10 | `metrics` | Worker time, overlapping intervals, transcript usage estimates and optional leader usage |
+| B11 | `record-result`, `record-receipt`, `record-pr` | Journal bindings for explicit decisions and reviewed readbacks |
+| B12 | `run-manifest init`, `finish` | Private per-run temporary helper directory and final inventory |
 
 ## C. Worker lifecycle and resources
 
@@ -57,6 +60,8 @@ The leader chooses roles, write scope, tasks, machines, consumers and leases. Se
 | C10 | `scratch-manager seed` | Independent copy of verified input bytes and modes |
 | C11 | `vm.py cache-key` | Source, lock, toolchain, platform and configuration key |
 | C12 | `vm.py run-isolated` | Private CLI state and confirmed empty server inventory |
+| C13 | `observe` | Live worker status, transcript changes and optional VM resource facts |
+| C14 | `close-task`, `record-release` | Reviewed exit, explicit clearance and matching VM release receipt |
 
 ## D. Git checkpoints and frozen candidates
 
@@ -96,6 +101,7 @@ The verifier defines the contract, schedule, representative inputs and interpret
 | E13 | `compare`, `files` | Locked and observed package maps, changed entries and file hashes |
 | E14 | `scan`, `compare` | Tracked references and changes to supplied dependency edges |
 | E15 | `run` | Pinned checker, model and configuration, specified result fields and raw trace |
+| E16 | `media.py` | Decode, packet timing, contact sheets, clips and attachment bytes |
 
 ## F. Verification and publication gates
 
@@ -130,6 +136,7 @@ The agent approves each action, destination, text and capture. See [publication]
 | G10 | `media_update` | Same PR and head, latest comparison predecessor |
 | G11 | `edit` | One approved description, prior body digest and preserved links |
 | G12 | `create`, `edit` | Paginated file count, paths, sole parent and tree |
+| G13 | `inspect-publication` | Read-only comparison against the original create or edit permit |
 
 ## H. Stack checks, recovery and closeout
 

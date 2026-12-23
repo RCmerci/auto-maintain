@@ -36,7 +36,7 @@ elif op==['agent','prompt']:
     (root/'sent').write_text(args[5])
     out={}
 elif op==['agent','read']:
-    print("task report")
+    print(a.get("text","task report"))
     sys.exit(0)
 elif op==['agent','send-keys']:
     assert args[4:]==[a['name'],'ctrl+d']
@@ -72,6 +72,109 @@ print(json.dumps(dict(result=out)))
 
     def worker_call(self, action, ok=True, **overrides):
         return self.cli("leader", "worker", self.run, action, data=dict(self.request, **overrides), ok=ok)
+
+    def test_observe_managed_vm_resources(self):
+        self.fake(
+            "ssh",
+            """
+import subprocess
+assert args[:4] == ["-o", "BatchMode=yes", "--", "user@vm"]
+sys.exit(subprocess.call(["sh", "-c", args[4]]))
+""",
+        )
+        folder = self.root / "remote tools"
+        target = dict(vm="user@vm", directory=str(folder))
+        self.cli("operations", "deploy", data=target)
+        deploy = self.root / "deploy.json"
+        deploy.write_text(json.dumps(target))
+        task = self.root / "tasks/case1"
+        self.cli("vm", "scratch-manager", "create", self.root, "case1")
+        self.worker_call("start", directory=str(task))
+        (task / "evidence/report.md").write_text("evidence")
+        args = ("leader", "observe", self.run, "--deploy", deploy)
+        facts = self.cli(*args)["tasks"]["case1"]
+        self.assertEqual(facts["latest_evidence"], ["report.md"])
+        self.assertGreater(facts["free_bytes"], 0)
+        (folder / "vm.py").write_text("changed")
+        self.cli(*args, ok=False)
+
+    def test_observe_and_close_by_recorded_identity(self):
+        self.worker_call("start")
+        run = self.run
+        before = (run / "run.json").read_bytes()
+        info = self.cli("leader", "observe", run, "--task", "case1")["tasks"]["case1"]
+        self.assertEqual(info["agent_status"], "idle")
+        self.assertIn("task report", info["tail"])
+        self.assertEqual((run / "run.json").read_bytes(), before)
+        self.cli("leader", "close-task", run, "case1", ok=False)
+        self.cli("leader", "worker", run, "status", data={"task": "case1"})
+        self.assertFalse(self.cli("leader", "observe", run, "--changes-only")["tasks"])
+        active = self.root / "active"
+        saved = active.read_text()
+        active.write_text(json.dumps(dict(json.loads(saved), text="new evidence")))
+        self.assertIn("case1", self.cli("leader", "observe", run, "--changes-only")["tasks"])
+        self.cli("leader", "close-task", run, "case1", ok=False)
+        active.write_text(saved.replace("p1", "p2"))
+        self.cli("leader", "observe", run, ok=False)
+        self.cli("leader", "close-task", run, "case1", ok=False)
+        active.write_text(saved)
+        clearance = self.cli("leader", "close-task", run, "case1", "--services-empty")
+        self.assertEqual(clearance["exit"], "case1-exited")
+        self.assertIn("case1-cleanup", self.cli("leader", "progress", run)["pending_writes"])
+        receipt = dict(task=clearance["task"], intent=clearance["intent"], released=True)
+        self.cli("leader", "record-release", run, "case1", data=receipt)
+        self.assertEqual(self.cli("leader", "finish", run)["outstanding"], [])
+
+    def test_close_checks_consumers_before_exit(self):
+        self.worker_call("start")
+        self.worker_call("status")
+        args = ("leader", "close-task", self.run, "case1", "--services-empty")
+        self.record("reader", "task", phase="baseline", vm="vm2", agent="reader", pane="reader")
+        before = (self.run / "run.json").read_bytes()
+        for consumer in ("missing", "reader", "case1"):
+            self.cli(*args, "--consumer", consumer, ok=False)
+            self.assertTrue((self.root / "active").exists())
+            self.assertEqual((self.run / "run.json").read_bytes(), before)
+        self.record("reader-exited", "resource", task="reader", status="exited")
+        self.record(
+            "dependent", "task", phase="baseline", vm="vm2", agent="other", pane="other", uses=["case1"]
+        )
+        self.cli(*args, ok=False)
+        self.assertTrue((self.root / "active").exists())
+        self.record("dependent-exited", "resource", task="dependent", status="exited")
+        clearance = self.cli(*args, "--consumer", "reader")
+        self.assertEqual(clearance["consumers"], {"reader": "reader-exited", "dependent": "dependent-exited"})
+        self.cli(*args, ok=False)
+
+    def test_close_and_release_recover_lost_acknowledgements(self):
+        self.worker_call("start")
+        self.worker_call("status")
+        args = ("leader", "close-task", self.run, "case1", "--services-empty")
+        clearance = self.cli(*args)
+        journal = self.run / "run.json"
+        before = journal.read_bytes()
+        self.assertEqual(self.cli(*args), clearance)
+        self.assertEqual(journal.read_bytes(), before)
+        receipt = dict(task=clearance["task"], intent=clearance["intent"], released=True)
+        release = ("leader", "record-release", self.run, "case1")
+        self.assertEqual(self.cli(*release, data=receipt), receipt)
+        done = journal.read_bytes()
+        self.assertEqual(self.cli(*release, data=receipt), receipt)
+        self.cli(*release, data=dict(receipt, released=False), ok=False)
+        self.cli(*args, ok=False)
+        self.assertEqual(journal.read_bytes(), done)
+
+    def test_record_release_resumes_between_events(self):
+        self.worker_call("start")
+        self.worker_call("status")
+        clearance = self.cli("leader", "close-task", self.run, "case1", "--services-empty")
+        receipt = dict(task=clearance["task"], intent=clearance["intent"], released=True)
+        self.record("case1-release", "resource", task="case1", status="released", receipt=receipt)
+        release = ("leader", "record-release", self.run, "case1")
+        self.cli(*release, data=dict(receipt, task="/vm/tasks/wrong"), ok=False)
+        self.assertIn("case1-cleanup", self.cli("leader", "progress", self.run)["pending_writes"])
+        self.assertEqual(self.cli(*release, data=receipt), receipt)
+        self.assertFalse(self.cli("leader", "finish", self.run)["pending_writes"])
 
     def test_role_specific_limits(self):
         pub = self.worker_call("brief", phase="publish")["brief"]

@@ -17,7 +17,7 @@ Use `vm` for the commit actor. Include the observed Git committer name in `commi
 1. Register the [independent proof](run-tools.md#independent-verification) including the audited diff and approved media. Confirm the live stack and release unrelated tasks. Review the request and check that the authorization still applies.
 2. On the leader, run `"$leader" permit "$run" 02 < request.json > permit.json`. The leader binds the request to the current parent, branch, proof, tools and deadline and saves an outstanding intent. Inspect the output. Keep the handoff private.
 3. Immediately on the named host, execute `"$tools/publish.py" --apply < permit.json > receipt.json`. The fingerprint detects accidental changes. It is not a signature. An offline host cannot observe a later revocation. Discard any outstanding copy on a change of authority, evidence, scope or stack. The handoff expires after two minutes or at the run deadline, whichever comes first.
-4. Review the result, return the exact receipt privately and record it on the leader under a unique key, for example `"$leader" run-manifest record "$run" 02-commit-result < receipt.json`. Use the same key and data if acknowledgement is lost.
+4. Review the result, return the exact receipt privately and record it on the leader with `"$leader" record-receipt "$run" < receipt.json`. Use the same key and data if acknowledgement is lost.
 
 ```json
 {"action":"commit","authorization":"vm-grant","location":"vm","actor":"publisher","repo":"/vm/checkout","message":"Stop canceled results from reappearing"}
@@ -33,7 +33,7 @@ Each request requires `action`, `authorization`, `location`, `actor` and absolut
 | `create` | `head`, `title`, reviewed `body` including any parent link and approved `media` | A single matching ready PR, actor, title, body, base, head, tree, file set and attachment URLs |
 | `edit` | `head`, `number`, entire approved `body`, `previous` SHA-256 of the current raw body and any new `media` | Updated description for that PR. Preserve links to unchanged evidence. |
 
-Check the rendered result and reviewer access before accepting it. Copy `number`, `base`, `parent`, `head`, `tree` and the exact comparison URLs from the confirmed receipt into a new `pr` event with the same `cycle`. Only this separate agent decision advances the stack. Record a subsequent media change as a [replacement](run-tools.md#replace-comparison-links).
+Check the rendered result and reviewer access before accepting it. After approval, run `"$leader" record-pr "$run" 02` to bind the PR fields and comparison URLs to the confirmed receipts. Only this separate agent decision advances the stack. Record a subsequent media change as a [replacement](run-tools.md#replace-comparison-links).
 
 ## Attachments
 
@@ -49,9 +49,11 @@ Use a `media` map from `before` and `after` to objects with absolute `path` and 
 ![The results stayed clear](./after.png)
 ```
 
-Use playable recordings for temporal effects. For a later warning or counterexample, the leader chooses the exact affected PRs and composes each complete replacement body. Check the prior raw body digest and preserve the other sections. A new `counterexample` slot requires its own label, file and approval. The executor checks approved bytes, media signature, reviewer download path and rendered placement. The leader assesses privacy, relevance and playback.
+Use playable recordings for temporal effects. For a later warning or counterexample, the leader chooses the exact affected PRs and composes each complete replacement body. Check the prior raw body digest and preserve the other sections. A new `counterexample` slot requires its own label, file and approval. Keep the original approved files at their recorded paths for the entire stack. For new and retained attachments, both publication readback and inspection verify the approved bytes, media signature, reviewer download path and rendered placement. Retained attachments are downloaded for comparison and never reuploaded. The leader assesses privacy, relevance and playback.
 
 ## Interruption
+
+For an uncertain create or edit, run `"$leader" inspect-publication "$run" < permit.json` on the leader with the original permit and approved media available at their recorded paths. This read-only command checks the journal fingerprint, matching PR, actor, branches, commits, file set, body, rendered links and downloadable bytes. A nonzero result requires inspection. Compare the full PR if the returned diff is truncated. A badge marker or rewritten video slot is diagnostic only. The signed player check compares GitHub asset IDs without following or printing signed player URLs. Review actual playback separately. Unknown body changes may prevent attachment matching. Check the authorized publishing host separately when files are private to that VM. The command never creates an operation, alters a PR or records a receipt.
 
 Treat a failed response as an unknown outcome. A partial attachment upload can still change the PR. Keep the original handoff and inspect the checkout, exact refs, branch pair, PR body and uploaded files as applicable. A completed invocation returns its saved receipt on replay from the same account and host. A started invocation without a saved receipt cannot run again with that permit.
 

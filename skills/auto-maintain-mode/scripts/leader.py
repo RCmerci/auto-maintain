@@ -14,7 +14,7 @@ from pathlib import Path
 from app_evidence import check_app_evidence, check_urls
 from constraints import instant, read_input, require
 from operations import TOOLS, fingerprints
-from report import progress, reconcile
+from report import metrics, progress, reconcile
 from run_state import RunState, context
 from stack import comparison_errors, github_api, inspect_stack
 
@@ -49,13 +49,43 @@ def main():
     stack.add_argument("run", type=Path)
     stack.add_argument("--save", help="Event key for an explicit snapshot")
     stack.add_argument("--cycle", help="Cycle of the saved snapshot")
-    for command in ("progress", "finish", "reconcile", "worker", "permit"):
+    for command in (
+        "progress",
+        "finish",
+        "reconcile",
+        "worker",
+        "permit",
+        "observe",
+        "metrics",
+        "close-task",
+        "record-release",
+        "record-result",
+        "record-receipt",
+        "record-pr",
+        "inspect-publication",
+    ):
         sub = commands.add_parser(command)
         sub.add_argument("run", type=Path)
         if command == "worker":
             sub.add_argument("action", choices=["brief", "start", "status", "stop", "cleanup", "release"])
         if command == "permit":
             sub.add_argument("cycle")
+        if command == "observe":
+            sub.add_argument("--task")
+            sub.add_argument("--changes-only", action="store_true", help="Compare with archived status")
+            sub.add_argument("--deploy", type=Path, help="SSH deployment request for one VM")
+        if command == "metrics":
+            sub.add_argument("--rollout", type=Path, help="Private leader JSONL for this run")
+        if command in ("close-task", "record-release"):
+            sub.add_argument("task")
+        if command == "close-task":
+            sub.add_argument("--services-empty", action="store_true", help="Request cleanup clearance")
+            sub.add_argument("--consumer", action="append", default=[])
+        if command in ("record-result", "record-pr"):
+            sub.add_argument("cycle")
+        if command == "record-result":
+            sub.add_argument("case")
+            sub.add_argument("key")
     args = parser.parse_args()
     root = args.run
     op = getattr(args, "operation", None)
@@ -64,6 +94,7 @@ def main():
         journal["tools"] = tool_ids()
         RunState(journal)
         root.mkdir()
+        (root / "tmp/helpers").mkdir(parents=True)
     require(
         root.is_dir()
         and not root.is_symlink()
@@ -83,9 +114,15 @@ def main():
             return
         state = RunState(journal)
         tools_match = journal["tools"] == tool_ids()
-        if args.command not in ("plan", "progress", "reconcile", "check-stack") or getattr(
-            args, "save", None
-        ):
+        if args.command not in (
+            "plan",
+            "progress",
+            "reconcile",
+            "check-stack",
+            "metrics",
+            "observe",
+            "inspect-publication",
+        ) or getattr(args, "save", None):
             require(tools_match, "Leader tools changed. Restore the recorded snapshot")
 
         def record(key, event):
@@ -110,12 +147,58 @@ def main():
 
         if op == "record":
             record(args.key, read_input())
+        elif args.command == "record-receipt":
+            receipt = read_input()
+            require(receipt["kind"] == "receipt" and "fingerprint" in receipt, "Expected publication receipt")
+            record(receipt["intent"] + "-receipt", receipt)
+        elif args.command == "record-result":
+            fixed = dict(kind="result", cycle=args.cycle, case=args.case)
+            observed = read_input()
+            require(not fixed.keys() & observed.keys(), "Supply observations only")
+            require(
+                {"task", "parent", "tree"} <= observed.keys(),
+                "Supply the verifier task, parent and tested tree",
+            )
+            record(args.key, dict(fixed, **observed))
+        elif args.command == "record-pr":
+            steps = state.publication[args.cycle]
+            readback = dict(steps["create"], **steps.get("edit", {}))
+            fields = ("number", "base", "parent", "tree", "head", "before_url", "after_url")
+            record(
+                args.cycle + "-pr",
+                dict(kind="pr", cycle=args.cycle, **{k: readback[k] for k in fields if k in readback}),
+            )
+        elif args.command == "metrics":
+            print(json.dumps(metrics(state, root, args.rollout)))
+        elif args.command == "inspect-publication":
+            from publication import inspect_publication
+
+            facts = inspect_publication(state, read_input())
+            print(json.dumps(facts))
+            return int(not facts["matches"])
+        elif args.command == "observe":
+            from workers import observe
+
+            print(json.dumps(observe(state, args.task, args.changes_only, args.deploy)))
+        elif args.command in ("close-task", "record-release"):
+            from workers import bound_task, close_task, execute
+
+            if args.command == "close-task":
+                result = close_task(state, args.task, args.services_empty, args.consumer, record, root)
+            else:
+                result = execute(
+                    state, "release", bound_task(state, args.task, receipt=read_input()), record, root
+                )
+            print(json.dumps(result))
         elif args.command == "plan":
             print(json.dumps(state.plan(datetime.now(timezone.utc)), ensure_ascii=False, indent=2))
         elif args.command == "worker":
-            from workers import execute
+            from workers import bound_task, execute
 
-            print(json.dumps(execute(state, args.action, read_input(), record, root)))
+            spec = read_input()
+            if args.action == "status" and set(spec) == {"task"}:
+                spec = bound_task(state, spec["task"])
+            print(json.dumps(execute(state, args.action, spec, record, root)))
         elif args.command == "permit":
             from publication import permit
 
@@ -124,6 +207,12 @@ def main():
         elif args.command in ("progress", "finish", "reconcile"):
             facts = progress(state)
             facts["tools_match"] = tools_match
+            if args.command == "finish":
+                folder = root / "tmp/helpers"
+                require(folder.resolve() == root.resolve() / "tmp/helpers", "Redirected helpers directory")
+                facts["helpers"] = sorted(
+                    p.name for p in folder.iterdir() if p.is_file() and not p.is_symlink()
+                )
             if args.command == "reconcile":
                 facts["differences"] = reconcile(state, read_input())
                 if not tools_match:

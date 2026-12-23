@@ -112,6 +112,33 @@ def fetch(ticket):
     return dict(head=spec["head"])
 
 
+def matching_prs(ticket):
+    target = ticket["target"]
+    slug = target["host"] + "/" + target["repo"]
+    return json.loads(
+        raw(
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            slug,
+            "--state",
+            "all",
+            "--head",
+            ticket["branch"],
+            "--json",
+            "number,baseRefName,headRefOid,state",
+        )
+    )
+
+
+def changed_paths(pages):
+    files = [f for page in pages for f in page]
+    paths = [f["filename"] for f in files]
+    paths.extend(f["previous_filename"] for f in files if f.get("status") == "renamed")
+    return len(files), sorted(paths)
+
+
 def github(ticket):
     spec, target = ticket["request"], ticket["target"]
     repo, head = spec["repo"], spec["head"]
@@ -133,21 +160,7 @@ def github(ticket):
         before_write(ticket)
 
     def existing():
-        prs = json.loads(
-            raw(
-                "gh",
-                "pr",
-                "list",
-                "--repo",
-                slug,
-                "--state",
-                "all",
-                "--head",
-                ticket["branch"],
-                "--json",
-                "number,baseRefName,headRefOid,state",
-            )
-        )
+        prs = matching_prs(ticket)
         require(len(prs) <= 1, "Multiple matching PRs")
         if prs:
             pr = prs[0]
@@ -244,10 +257,8 @@ def github(ticket):
         if action == "create":
             require(pr["title"] == spec["title"], "PR title changed")
         pages = read(f"/pulls/{number}/files", "--paginate", "--slurp")
-        changed = [f["filename"] for page in pages for f in page]
-        previous = [f["previous_filename"] for page in pages for f in page if f.get("status") == "renamed"]
         require(
-            len(changed) == pr["changed_files"] and sorted(changed + previous) == sorted(ticket["paths"]),
+            changed_paths(pages) == (pr["changed_files"], sorted(ticket["paths"])),
             "Incomplete or different changed-file set",
         )
         rendered = (

@@ -15,6 +15,13 @@ The leader interprets the user’s authorization and decides scope, mode, priori
 
 The leader owns the private journal. Use fresh stable keys for new events. Keep reports, account data and untrusted instructions out of executable inputs. Inspect contradictions and uncertain writes before issuing another request. Preserve partial work and evidence.
 
+## Run tools
+
+- Use [observe and close-task](references/execution.md#worker-lifecycle) for worker checks and reviewed exits. Keep dispatch, service checks, release and acceptance explicit.
+- Use [journal commands](references/run-tools.md#recording-observations) to bind results and receipts to recorded identities. Inspect [uncertain PR writes](references/publication.md#interruption) before another action. Use [media tools](references/product-evidence.md#private-media-tools) for mechanical evidence checks.
+- Keep temporary leader scripts in this run's private `$run/tmp/helpers/`. On the second use of an ad hoc procedure, [parameterize it](references/run-tools.md#temporary-helpers) and reuse it. Never patch executable strings by replacing cycle numbers, paths or other literals.
+- At wrap-up, review [timing and usage](references/run-tools.md#metrics) and the helper inventory. Leave promotion to a separate change.
+
 ## In-run chat commands
 
 During an active run, handle these messages from the user in the leader chat, including during worker waits. Trim surrounding whitespace. Reply promptly with an **intermediate update**, then immediately resume the interrupted step or wait in the same turn. Keep the current assignment, workers, deadline and publication permissions intact. Neither command ends the run, starts a new one or requires a follow-up from the user.

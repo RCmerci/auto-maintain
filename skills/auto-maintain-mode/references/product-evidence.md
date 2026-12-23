@@ -68,3 +68,16 @@ If a detector exits zero when it finds the bug, label it as reproduction evidenc
 - The leader checks privacy, decides which captures may be shared and names the exact files and digests. Keep the originals private. Use the [authorized publishing host](publication.md#attachments) for GitHub PR description attachments only. Never commit captures on any branch.
 - For a user-perceptible change, label **Before** and **After** separately and caption the same action and both outcomes. Require the matching app screenshots or playable recordings. Check the rendered PR and inspect both as a reviewer. A file digest verifies bytes only.
 - On a partial upload or inaccessible link, preserve the evidence, read the PR and hold stack advancement. [Record replacements](run-tools.md#replace-comparison-links) after verification. Keep the private paths, PR reference and replay steps in the cycle record.
+
+## Private media tools
+
+Use the bundled Python script on reviewed captures in a private directory. Video operations require FFmpeg and ffprobe. Use a fresh output directory or MP4 path.
+
+```sh
+python3 "$tools/media.py" inspect capture.mp4
+python3 "$tools/media.py" frames capture.mp4 frames --interval 2
+python3 "$tools/media.py" clip capture.mp4 excerpt.mp4 --start 12 --end 49 --fps 10
+python3 "$tools/media.py" verify-upload excerpt.mp4 "$url" --host "$host" --sha256 "$digest" --redirect-host "$approved_host"
+```
+
+Inspect reports the digest, stream, decoded frame count, duration and packet timestamp anomalies. Reordered presentation timestamps alone do not prove a bad capture. Review frames and the contact sheet against the original. Clips use the uniform source rate or sample variable-rate recordings at 30 fps. Use `--fps` to select a rate from 1 to 120. Sampling before trimming preserves a still frame across the start boundary. Keep the entire interval inside the source and allow at least one frame. The tool checks decoded frame count and duration within one frame plus 1 ms before saving the clip. Check playback, privacy and comparability before approving the exact bytes. Supply only authorized redirect hosts, one flag per host. Download verification checks bytes independently of in-page playback.

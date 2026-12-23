@@ -69,6 +69,22 @@ def checked_work(task):
     return task / "work"
 
 
+def observe(args):
+    facts = {}
+    for key, directory in read_input().items():
+        task = Path(directory)
+        require(task.name == key, "Wrong task identity")
+        work = checked_work(task)
+        evidence = task / "evidence"
+        files = sorted(evidence.iterdir(), key=lambda p: p.lstat().st_mtime_ns, reverse=True)
+        facts[key] = dict(
+            free_bytes=shutil.disk_usage(work).free,
+            latest_evidence=[p.name for p in files[:8]],
+            unconfirmed=sorted(p.parent.name for p in work.glob("case-*/unconfirmed")),
+        )
+    print(json.dumps(facts))
+
+
 def release_check(task, receipt):
     require(
         receipt["task"] == str(task)
@@ -297,6 +313,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    commands.add_parser("observe").set_defaults(action=observe)
     for action in ("cache-preview", "cache-release"):
         commands.add_parser(action).set_defaults(action=caches, remove=action == "cache-release")
     scratch = commands.add_parser("scratch-manager").add_subparsers(required=True)

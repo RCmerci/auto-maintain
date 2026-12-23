@@ -51,6 +51,27 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 
 Every event needs a string `cycle` and a `kind`. Store only references to private artifacts. Never store credentials or copies of private source in the journal.
 
+## Temporary helpers
+
+Initialization creates `$run/tmp/helpers/` with private permissions. Prefer the bundled commands. For remaining repeated work, put the reusable program here before repeating the procedure. Pass changing inputs as literal arguments or JSON and read existing facts from the run. For example, invoke a run-specific report with `python3 "$run/tmp/helpers/summarize.py" --cycle 04`. Keep VM scratch scripts in the assigned task's private work directory. Preserve required replay inputs separately in evidence.
+
+Keep helpers out of the target checkout, shared directories and pinned tools. Never execute reports or use a helper to bypass a permit, journal constraint or review. Inspect source before reuse after interruption. The leader reviews the filenames in `finish.helpers` for possible future reuse. Nothing is automatically executed, installed or carried into the next run.
+
+## Recording observations
+
+These commands use the same journal lock, validation and idempotent append as `run-manifest record`.
+
+- `"$leader" record-result "$run" 02 cancel 02-result < observed.json` takes the case name and a stable event key. Supply the verifier's actual `task`, `parent` and tested `tree` along with the build, verdict, evidence and any required platform, fixture and artifacts. The journal checks those three identities against the assigned case and frozen candidate. Only `kind`, `cycle` and `case` come from the command. A later observation needs a new key.
+- `"$leader" record-receipt "$run" < receipt.json` records the reviewed [publication response](publication.md#one-operation) under the intent key with a `-receipt` suffix. Use the exact response on retry.
+- After explicit approval, `"$leader" record-pr "$run" 02` advances the stack using the verified creation and latest edit receipts. Recording the receipt alone never advances the stack.
+- [Worker status and release](execution.md#worker-lifecycle) derive the worker binding from its task key.
+
+## Metrics
+
+Run `"$leader" metrics "$run"` during review or closeout. Task times span dispatch record to confirmed exit, or the sample time for running workers. `worker_seconds` counts overlapping time once. `task_seconds` sums individual durations. Phase timing includes time with just one active worker in that phase. `proof_to_pr_seconds` includes intervening checks and waits.
+
+Worker token estimates use the final pi meter in each task's exit transcript or the last archived status for an active task. Only digest-checked transcripts count. Inspect `missing_usage` before comparing runs. Pass `--rollout /private/session.jsonl` to count leader usage records and compactions within the recorded run window. Supply the matching session. Leader and worker counters have different precision and remain separate.
+
 ## Steering
 
 For each `steer <prompt>` message, record one event under a stable key such as `01-steer-1`. Use the current or last started cycle (`00` before initial discovery). Remove secrets and reference private material by location. Pass the task as JSON data on stdin.

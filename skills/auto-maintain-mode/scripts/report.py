@@ -1,9 +1,12 @@
 """Read-only projections of observed maintenance facts."""
 
-from collections import Counter
+import json
+import re
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
 
-from constraints import instant
+from constraints import digest, instant, require, within
 from operations import window
 
 
@@ -126,3 +129,109 @@ def reconcile(state, live):
     if state.pending_writes:
         differences.append("unconfirmed_writes")
     return differences
+
+
+def concurrency(intervals):
+    """Count a half-open interval once even when several workers overlap."""
+    points = Counter()
+    for start, end in intervals:
+        points[start] += 1
+        points[end] -= 1
+    active = total = single = 0
+    previous = None
+    for at in sorted(points):
+        if active:
+            elapsed = (at - previous).total_seconds()
+            total += elapsed
+            if active == 1:
+                single += elapsed
+        previous = at
+        active += points[at]
+    return dict(wall_seconds=total, single_worker_seconds=single)
+
+
+def meter(root, task, path):
+    """Read only a journal-owned, content-addressed Herdr transcript."""
+    if not path:
+        return None
+    name = Path(path).name
+    match = re.fullmatch(re.escape(task) + r"-([0-9a-f]{64})\.txt", name)
+    require(match, "Unexpected transcript name")
+    source = within(root.resolve(), name)
+    if not source.exists():
+        return None
+    data = source.read_bytes()
+    require(digest(data) == match[1], "Transcript changed")
+    value = r"(\d+(?:\.\d+)?)([kKM]?)"
+    rows = re.findall("↑" + value + r"\s+↓" + value + r"\s+R" + value, data.decode())
+    if rows:
+        scale = {"": 1, "k": 1000, "K": 1000, "M": 1000000}
+        return {
+            key: round(float(n) * scale[s])
+            for key, n, s in zip(("input", "output", "cache_read"), rows[-1][::2], rows[-1][1::2])
+        }
+
+
+def leader_usage(state, path):
+    totals = Counter()
+    with path.open() as stream:
+        for line in stream:
+            entry = json.loads(line)
+            if entry["type"] not in ("token_usage_record", "compacted"):
+                continue
+            if not state.discovery.start <= instant(entry["timestamp"]) <= state.discovery.deadline:
+                continue
+            if entry["type"] == "compacted":
+                totals["compactions"] += 1
+            else:
+                totals["requests"] += 1
+                totals.update(entry["payload"]["usage"])
+    if "input_tokens" in totals and "cached_input_tokens" in totals:
+        totals["uncached_input_tokens"] = totals["input_tokens"] - totals["cached_input_tokens"]
+    return dict(totals) or None
+
+
+def metrics(state, root, rollout):
+    now = datetime.now(timezone.utc)
+    groups = defaultdict(list)
+    tasks = {}
+    tokens = Counter()
+    missing = []
+    for key, task in state.tasks.items():
+        end = task.get("exited_key")
+        start = instant(state.timing[key])
+        stop = instant(state.timing[end]) if end else now
+        groups[task["phase"]].append((start, stop))
+        transcript = (
+            state.events[end].get("transcript") if end else task.get("observation", {}).get("transcript")
+        )
+        usage = meter(root, key, transcript)
+        if usage is None:
+            missing.append(key)
+        else:
+            tokens.update(usage)
+        tasks[key] = dict(
+            cycle=task["cycle"],
+            phase=task["phase"],
+            status=task["status"],
+            seconds=(stop - start).total_seconds(),
+            estimated_tokens=usage,
+        )
+    wall = concurrency(interval for group in groups.values() for interval in group)
+    publication = {}
+    for key, event in state.events.items():
+        if event["kind"] == "pr":
+            cycle = event["cycle"]
+            proof = state.verified[cycle]
+            publication[cycle] = (instant(state.timing[key]) - instant(state.timing[proof])).total_seconds()
+    return dict(
+        tasks=tasks,
+        estimated_tokens=dict(tokens) if tokens else None,
+        missing_usage=missing,
+        worker_seconds=wall["wall_seconds"],
+        single_worker_seconds=wall["single_worker_seconds"],
+        task_seconds=sum(t["seconds"] for t in tasks.values()),
+        by_phase={phase: concurrency(rows) for phase, rows in groups.items()},
+        proof_to_pr_seconds=publication,
+        leader=leader_usage(state, rollout) if rollout else None,
+    )

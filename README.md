@@ -33,7 +33,7 @@ $auto-maintain-mode 1h https://github.com/OWNER/REPO
 
 The [explicit URL takes precedence](skills/auto-maintain-mode/SKILL.md#target-repository). The duration is an upper bound. The leader stops early when there is no worthwhile work and reports PRs in merge order.
 
-The leader saves cycle notes and the final reflection in the [private local journal](skills/auto-maintain-mode/references/run-tools.md#cycle-notes) at `$run/run.json`. Keep the run directory outside the checkout for recovery and future reviews.
+The leader saves cycle notes and the final reflection in the [private local journal](skills/auto-maintain-mode/references/run-tools.md#cycle-notes) at `$run/run.json`. Keep the run directory outside the checkout for recovery and future reviews. Store [temporary helpers](skills/auto-maintain-mode/references/run-tools.md#temporary-helpers) under `$run/tmp/helpers/`. Use `leader.py observe "$run"` for live worker updates and [metrics](skills/auto-maintain-mode/references/run-tools.md#metrics) for elapsed time and token estimates.
 
 ### During a run
 

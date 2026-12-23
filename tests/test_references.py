@@ -49,7 +49,20 @@ class DocumentedFlow(Sandbox):
         save("02-writer", dict(kind="task", cycle="02", phase="implement", agent="writer"))
         save("02-frozen", next(e for e in events if e["kind"] == "freeze"))
         save("02-reader", dict(kind="task", cycle="02", phase="verify", agent="reader"))
-        save("02-result", next(e for e in events if e["kind"] == "result"))
+        result = next(e for e in events if e["kind"] == "result")
+        fields = {"kind", "cycle", "case"}
+        observed = {key: value for key, value in result.items() if key not in fields}
+        record = ("leader", "record-result", journal, "02", result["case"], "02-result")
+        before = (journal / "run.json").read_bytes()
+        stale = {k: v for k, v in observed.items() if k not in ("task", "parent", "tree")}
+        self.cli(*record, data=dict(stale, build="desktop-01", evidence="01-reader/report"), ok=False)
+        for field, wrong in (("task", "01-reader"), ("parent", "d" * 40), ("tree", "e" * 40)):
+            self.cli(*record, data=dict(observed, **{field: wrong}), ok=False)
+            self.cli(*record, data={k: v for k, v in observed.items() if k != field}, ok=False)
+        self.assertEqual((journal / "run.json").read_bytes(), before)
+        self.cli(*record, data=observed)
+        saved = self.cli("leader", "run-manifest", "show", journal)
+        self.assertEqual(saved["events"]["02-result"], result)
         save("02-proof", next(e for e in events if e["kind"] == "verification"))
         save(
             "02-accepted", next(e for e in events if e["kind"] == "opportunity" and e["status"] == "improved")

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -18,7 +19,7 @@ from constraints import (
     text_field,
 )
 from decisions import claim
-from operations import window
+from operations import remote_tools, window
 from run_state import MODES
 
 
@@ -100,7 +101,11 @@ def herdr(vm, *args, output=True):
 
 
 def inventory(vm, name):
-    matches = [a for a in herdr(vm, "agent", "list")["agents"] if a["name"] == name]
+    return find_agent(herdr(vm, "agent", "list")["agents"], name)
+
+
+def find_agent(agents, name):
+    matches = [a for a in agents if a["name"] == name]
     require(len(matches) <= 1, "Ambiguous worker identity")
     return matches[0] if matches else None
 
@@ -243,6 +248,43 @@ def start(state, spec, record, root):
     return dict(task=key, agent=name, pane=pane)
 
 
+def consumer_exits(state, key, extra):
+    consumers = set(extra)
+    consumers.update(k for k, task in state.tasks.items() if key in task.get("uses", []))
+    require(key not in consumers and consumers <= state.tasks.keys(), "Unknown or self-referencing consumer")
+    require(all(state.tasks[k]["status"] != "running" for k in consumers), "Active consumer")
+    return {k: state.tasks[k]["exited_key"] for k in sorted(consumers)}
+
+
+def record_release(state, key, receipt, record):
+    """Resume the two journal appends without ever repeating the VM operation."""
+    task = state.tasks[key]
+    intent = key + "-cleanup"
+    cleanup = state.events.get(intent)
+    require(
+        cleanup
+        and cleanup["kind"] == "intent"
+        and cleanup["action"] == "release"
+        and cleanup["task"] == key
+        and cleanup["clearance"]["exit"] == task["exited_key"]
+        and receipt == dict(task=task["directory"], released=True, intent=intent)
+        and receipt["released"] is True,
+        "Verify task release",
+    )
+    resource = dict(kind="resource", task=key, cycle=task["cycle"], status="released", receipt=receipt)
+    if task["status"] == "released":
+        require(state.events.get(key + "-release") == resource, "Conflicting release record")
+    else:
+        require(task["status"] == "exited" and intent in state.pending_writes, "Reconcile worker exit first")
+        require(not inventory(task["vm"], task["agent"]), "Reconcile live worker")
+        record(key + "-release", resource)
+    record(
+        key + "-released",
+        dict(kind="receipt", cycle=task["cycle"], intent=intent, evidence="VM release confirmed"),
+    )
+    return receipt
+
+
 def execute(state, action, spec, record, root):
     if action == "brief":
         return dict(brief=brief(state, spec))
@@ -253,43 +295,28 @@ def execute(state, action, spec, record, root):
     for field in ("cycle", "vm", "agent", "directory", "workspace"):
         require(task[field] == spec[field], "Worker identity changed")
     vm, name, pane, cycle = task["vm"], task["agent"], task["pane"], task["cycle"]
-    agent = inventory(vm, name)
     if action in ("cleanup", "release"):
+        require(key + "-stop" not in state.pending_writes, "Reconcile pane closure first")
+        if action == "release":
+            return record_release(state, key, spec["receipt"], record)
+        require(task["status"] == "exited" and not inventory(vm, name), "Reconcile worker exit first")
+        require(spec["services"] == [], "Inspect active services")
         intent = key + "-cleanup"
-        require(task["status"] == "exited" and not agent, "Reconcile worker exit first")
-        if action == "cleanup":
-            require(spec["services"] == [], "Inspect active services")
-            consumers = set(spec.get("consumers", []))
-            consumers.update(k for k, t in state.tasks.items() if key in t.get("uses", []))
-            require(all(state.tasks[c]["status"] != "running" for c in consumers), "Active consumer")
-            clearance = dict(
-                task=task["directory"],
-                intent=intent,
-                exit=task["exited_key"],
-                services=[],
-                consumers={k: state.tasks[k]["exited_key"] for k in sorted(consumers)},
-            )
-            record(intent, dict(kind="intent", cycle=cycle, action="release", task=key, clearance=clearance))
-            return clearance
-        require(
-            intent in state.pending_writes
-            and spec["receipt"] == dict(task=task["directory"], released=True, intent=intent),
-            "Verify task release",
+        clearance = dict(
+            task=task["directory"],
+            intent=intent,
+            exit=task["exited_key"],
+            services=[],
+            consumers=consumer_exits(state, key, spec.get("consumers", [])),
         )
-        record(
-            key + "-release",
-            dict(kind="resource", task=key, cycle=cycle, status="released", receipt=spec["receipt"]),
-        )
-        record(
-            key + "-released",
-            dict(kind="receipt", cycle=cycle, intent=intent, evidence="VM release confirmed"),
-        )
-        return spec["receipt"]
+        record(intent, dict(kind="intent", cycle=cycle, action="release", task=key, clearance=clearance))
+        return clearance
+    agent = inventory(vm, name)
     require(agent and agent["pane_id"] == pane and task["status"] == "running", "Reconcile live worker")
-    transcript = herdr(
-        vm, "agent", "read", name, "--source", "recent-unwrapped", "--lines", "200", output=False
-    )
+    transcript = read_transcript(vm, name)
     path = root / (key + "-" + digest(transcript.encode()) + ".txt")
+    if "reviewed" in spec:
+        require(str(path) == spec["reviewed"], "Worker output changed. Archive and review again")
     path.write_text(transcript)
     if action == "status":
         report = dict(agent_status=agent["agent_status"], transcript=str(path))
@@ -326,3 +353,85 @@ def execute(state, action, spec, record, root):
         dict(kind="receipt", cycle=cycle, intent=intent, evidence="Verified worker exit and pane closure"),
     )
     return dict(task=key, status="exited")
+
+
+def read_transcript(vm, name):
+    return herdr(vm, "agent", "read", name, "--source", "recent-unwrapped", "--lines", "200", output=False)
+
+
+def observe(state, selected, changes_only, deploy):
+    """Return live facts without updating the last archived observation."""
+    tasks = {selected: state.tasks[selected]} if selected else state.tasks
+    running = {key: t for key, t in tasks.items() if t["status"] == "running"}
+    require(not selected or selected in running, "Select a running worker")
+    machines = {task["vm"] for task in running.values()}
+    agents = {vm: herdr(vm, "agent", "list")["agents"] for vm in machines}
+    details = {}
+    if deploy and running:
+        require(len(machines) == 1, "Select workers from a single verified VM")
+        target = json.loads(deploy.read_text())
+        remote_tools(target, False)
+        command = shlex.join([str(Path(target["directory"]) / "vm.py"), "observe"])
+        details = json.loads(
+            subprocess.check_output(
+                ["ssh", "-o", "BatchMode=yes", "--", target["vm"], command],
+                input=json.dumps({key: t["directory"] for key, t in running.items()}),
+                text=True,
+                timeout=30,
+            )
+        )
+        require(details.keys() == running.keys(), "Incomplete VM observations")
+    result = {}
+    for key, task in running.items():
+        vm, name = task["vm"], task["agent"]
+        agent = find_agent(agents[vm], name)
+        require(agent and agent["pane_id"] == task["pane"], "Reconcile live worker " + key)
+        text = read_transcript(vm, name)
+        status = agent["agent_status"]
+        previous = task.get("observation", {})
+        unchanged = (
+            previous.get("agent_status") == status
+            and Path(previous.get("transcript", "")).name == key + "-" + digest(text.encode()) + ".txt"
+        )
+        if changes_only and unchanged and not deploy:
+            continue
+        now = datetime.now(timezone.utc)
+        result[key] = dict(
+            agent_status=status,
+            tail="" if unchanged and changes_only else text[-600:],
+            elapsed_seconds=(now - instant(state.timing[key])).total_seconds(),
+            remaining_seconds=(instant(task["deadline"]) - now).total_seconds(),
+            **details.get(key, {}),
+        )
+    return dict(
+        tasks=result,
+        observed_at=datetime.now(timezone.utc).isoformat(),
+        pending_writes=list(state.pending_writes),
+        holds=state.holds,
+    )
+
+
+def bound_task(state, key, **fields):
+    task = state.tasks[key]
+    return dict(
+        task=key, **{f: task[f] for f in ("cycle", "vm", "agent", "directory", "workspace")}, **fields
+    )
+
+
+def close_task(state, key, services_empty, consumers, record, root):
+    """Exit a reviewed worker and optionally issue its VM cleanup clearance."""
+    task = state.tasks[key]
+    require(not consumers or services_empty, "Consumers apply to cleanup only")
+    retry = {key + "-cleanup"} if services_empty and task["status"] == "exited" else set()
+    require(state.pending_writes.keys() <= retry, "Reconcile outstanding actions before closeout")
+    if task["status"] == "running":
+        if services_empty:
+            consumer_exits(state, key, consumers)
+        previous = task.get("observation")
+        require(previous and previous["agent_status"] in ("done", "idle"), "Archive and review final status")
+        spec = bound_task(state, key, reviewed=previous["transcript"])
+        result = execute(state, "stop", spec, record, root)
+        if not services_empty:
+            return result
+    require(services_empty, "Confirm services and consumers before cleanup")
+    return execute(state, "cleanup", bound_task(state, key, services=[], consumers=consumers), record, root)

@@ -11,6 +11,8 @@ BRANCH = "auto-maintain/demo/01"
 
 
 class PublicationFixture(Sandbox):
+    recordings = False
+
     def setUp(self):
         super().setUp()
         remote = self.root / "remote.git"
@@ -45,7 +47,7 @@ if args[0]=="api":
     elif path.endswith("/pulls/4/files"): value=[[dict(filename="source")]]
     elif path.endswith("/pulls/4"): value=read()
     elif path.startswith("repos/owner/repo/git/commits/"):
-        value=dict(tree=dict(sha=ref(path.split("/")[-1]+"^{tree}")),parents=[dict(sha=ref("main"))])
+        value=dict(author=dict(name="Test"),committer=dict(name="Test"),tree=dict(sha=ref(path.split("/")[-1]+"^{tree}")),parents=[dict(sha=ref("main"))])
     else: raise SystemExit(path)
 elif args[:2]==["pr","list"]:
     value=[] if not p.exists() else [dict(number=4,state="OPEN",headRefOid=read()["head"]["sha"],baseRefName="main")]
@@ -65,7 +67,7 @@ elif args[:2] in (["pr","create"],["pr","edit"]):
         url="https://github.com/user-attachments/assets/"+slot
         html=html.replace("!["+slot+"]("+url+")",'<img src="'+url+'">')
     title=args[args.index("--title")+1] if args[1]=="create" else read()["title"]
-    pr=dict(number=4,title=title,base=dict(ref="main",sha=ref("main")),state="open",draft=False,
+    pr=dict(number=4,title=title,base=dict(ref="main",sha=ref("main"),repo=dict(id=78)),state="open",draft=False,
             head=dict(sha=ref(head),ref=head,repo=dict(id=78)),user=dict(login="publisher"),
             body=body,body_html=html,changed_files=1,html_url="https://github.com/owner/repo/pull/4")
     p.write_text(json.dumps(pr))
@@ -87,7 +89,11 @@ if (root/"redirect").exists():
     headers.write_text("HTTP/2 302\nLocation: https://unrelated.example/data\n\n")
     print("302")
 else:
-    dest.write_bytes((root/(url.split("/")[-1].split("?")[0]+".png")).read_bytes())
+    stem=url.split("/")[-1].split("?")[0]
+    payload=next(root.glob(stem+".*")).read_bytes()
+    if (root/("corrupt-"+stem)).exists():
+        payload=payload[:-1]+b"!"
+    dest.write_bytes(payload)
     headers.write_text("HTTP/2 200\nContent-type: image/png\n\n")
     print("200")
 """,
@@ -164,8 +170,9 @@ else:
         )
         self.media = {}
         for side in ["before", "after"]:
-            path = self.root / (side + ".png")
-            path.write_bytes(b"\x89PNG\r\n\x1a\n" + side.encode())
+            path = self.root / (side + (".mp4" if self.recordings else ".png"))
+            prefix = b"0000ftyp" if self.recordings else b"\x89PNG\r\n\x1a\n"
+            path.write_bytes(prefix + side.encode())
             self.media[side] = dict(path=str(path), sha256=sha(path.read_bytes()))
         self.record(
             "proof",
@@ -180,7 +187,7 @@ else:
             evidence="report",
             user_perceptible=True,
             comparison=dict(
-                kind="screenshots",
+                kind="recordings" if self.recordings else "screenshots",
                 digests={k: v["sha256"] for k, v in self.media.items()},
                 **{k: v["path"] for k, v in self.media.items()},
             ),
@@ -227,6 +234,35 @@ else:
         return reply
 
 
+class RecordingInspection(PublicationFixture):
+    recordings = True
+
+    def test_report_rewritten_video_slots_without_accepting_a_changed_body(self):
+        head = self.perform(self.permit("commit", message="a"))["head"]
+        self.perform(self.permit("push", head=head))
+        body = "Before\n![](./before.mp4)\nAfter\n![](./after.mp4)"
+        ticket = self.permit("create", head=head, title="Fix", body=body, media=self.media)
+        self.perform(ticket, ok=False)
+        path = self.root / "pr.json"
+        pr = json.loads(path.read_text())
+        for side in ("before", "after"):
+            link = "https://github.com/user-attachments/assets/" + side
+            pr["body"] = pr["body"].replace("![](" + link + ")", link)
+            signed = f"https://private-user-images.githubusercontent.com/12/34-{side}.mp4?signature=private"
+            pr["body_html"] = pr["body_html"].replace(
+                f"![](./{side}.mp4)", f'<video controls src="{signed}"></video>'
+            )
+        path.write_text(json.dumps(pr))
+        args = ("leader", "inspect-publication", self.run)
+        report = self.cli(*args, data=ticket, ok=False)
+        self.assertEqual(set(report["differences"]), {"body"})
+        self.assertEqual(report["signed_players"], ["before", "after"])
+        self.assertNotIn("signature=", json.dumps(report))
+        pr["body_html"] = pr["body_html"].replace("34-after", "34-unrelated")
+        path.write_text(json.dumps(pr))
+        self.assertIn("media", self.cli(*args, data=ticket, ok=False)["differences"])
+
+
 class Publication(PublicationFixture):
     def test_approval_scope_and_hold(self):
         commit = dict(message="a", paths=["extra"])
@@ -260,6 +296,52 @@ class Publication(PublicationFixture):
         self.record("pending", "triage", token="problem", decision="blocking")
         self.permit("commit", message="x", ok=False)
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+
+    def test_verify_uploaded_bytes_without_publishing(self):
+        media = self.media["before"]
+        args = (
+            "media",
+            "verify-upload",
+            media["path"],
+            "https://github.com/user-attachments/assets/before",
+            "--host",
+            "github.com",
+            "--sha256",
+            media["sha256"],
+        )
+        self.assertTrue(self.cli(*args)["verified"])
+        (self.root / "redirect").touch()
+        self.cli(*args, ok=False)
+        self.assertFalse((self.root / "writes").exists())
+
+    def test_read_only_pr_inspection_and_explicit_journal_steps(self):
+        head = self.perform(self.permit("commit", message="a"))["head"]
+        self.perform(self.permit("push", head=head))
+        ticket = self.permit("create", head=head, title="Fix", body=self.body, media=self.media)
+        inspect = ("leader", "inspect-publication", self.run)
+        self.assertFalse(self.cli(*inspect, data=ticket, ok=False)["matches"])
+        receipt = self.cli("publish", "--apply", data=ticket)
+        path = self.root / "pr.json"
+        pr = json.loads(path.read_text())
+        baseline = (self.run / "run.json").read_bytes()
+        self.assertTrue(self.cli(*inspect, data=ticket)["matches"])
+        pr["body"] += "\n<!-- devin-review-badge-begin -->badge<!-- devin-review-badge-end -->"
+        path.write_text(json.dumps(pr))
+        facts = self.cli(*inspect, data=ticket, ok=False)
+        self.assertTrue(facts["badge_marker"])
+        self.assertIn("body", facts["differences"])
+        self.assertTrue(facts["links"]["before_url"].endswith("before"))
+        pr["head"]["sha"] = self.base
+        path.write_text(json.dumps(pr))
+        self.assertIn("head", self.cli(*inspect, data=ticket, ok=False)["differences"])
+        self.assertEqual((self.run / "run.json").read_bytes(), baseline)
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["create"])
+        self.cli("leader", "record-receipt", self.run, data=dict(receipt, head=self.base), ok=False)
+        self.cli("leader", "record-receipt", self.run, data=receipt)
+        self.cli("leader", "record-receipt", self.run, data=receipt)
+        self.assertEqual(self.cli("leader", "progress", self.run)["prs"], [])
+        self.cli("leader", "record-pr", self.run, "01")
+        self.assertEqual(self.cli("leader", "progress", self.run)["prs"][0]["number"], 4)
 
     def test_round_trip(self):
         permit = self.permit("commit", message="a")
@@ -496,6 +578,33 @@ class Publication(PublicationFixture):
         self.perform(request, ok=False)
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
         self.assertEqual(self.git("write-tree"), self.index)
+
+    def test_check_bytes_for_retained_attachments(self):
+        head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.perform(self.permit("push", head=head))
+        receipt = self.perform(
+            self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
+        )
+        body = "Reviewed\n" + json.loads((self.root / "pr.json").read_text())["body"]
+        ticket = self.permit("edit", head=head, number=4, previous=receipt["body_digest"], body=body)
+        self.perform(ticket)
+        inspect = ("leader", "inspect-publication", self.run)
+        self.assertTrue(self.cli(*inspect, data=ticket)["matches"])
+        (self.root / "redirect").touch()
+        self.assertIn("media", self.cli(*inspect, data=ticket, ok=False)["differences"])
+        (self.root / "redirect").unlink()
+        for side in ("before", "after"):
+            corrupt = self.root / ("corrupt-" + side)
+            corrupt.touch()
+            failure = self.cli(*inspect, data=ticket, ok=False)
+            self.assertIn("Downloaded bytes differ", failure["differences"]["media"])
+            corrupt.unlink()
+            source = Path(self.media[side]["path"])
+            original = source.read_bytes()
+            source.write_bytes(original[:-1] + b"!")
+            self.assertIn("media", self.cli(*inspect, data=ticket, ok=False)["differences"])
+            source.write_bytes(original)
+        self.assertEqual((self.root / "writes").read_text().splitlines(), ["create", "edit"])
 
     def test_pending_pr_edit_must_keep_the_approved_attachments(self):
         head = self.perform(self.permit("commit", message="approved"))["head"]

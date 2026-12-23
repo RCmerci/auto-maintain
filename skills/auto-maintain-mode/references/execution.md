@@ -61,13 +61,15 @@ Create a [private task](run-tools.md#vm-tasks) first. The leader selects the rol
 ```sh
 "$leader" worker "$run" brief < assignment.json
 "$leader" worker "$run" start < assignment.json
+"$leader" observe "$run" --changes-only
+"$leader" observe "$run" --task 01-reader --deploy approved-vm.json
 "$leader" worker "$run" status < assignment.json
-"$leader" worker "$run" stop < assignment.json
-"$leader" worker "$run" cleanup < cleanup.json > clearance.json
-"$leader" worker "$run" release < released-task.json
 ```
 
 - `baseline` and `publish` have no specialist. `investigate` needs an eligible item at the current revision. `implement` and `verify` need the matching checklist. Only implementers receive nonempty relative product `paths`. Express shared resources as exclusive `leases` with stable IDs. Give each verifier an independent identity. Captures are `none`, `screenshots` or `recordings` on an assigned app operation.
 - Start records intent before creating a pane, checks capacity through the named Herdr helper, verifies shell and agent identity and sends the brief once. The task key identifies the journal entry. Investigations record discovery intervals. A failed launch or lost acknowledgement requires inspection of the bound pane, worker inventory, prompt and journal before continuing.
-- Use `status` to archive the latest transcript. The leader reads reports and checks paths. Use `stop` only after reviewing the task and confirming it is ready to exit. Confirm exit and shell return.
-- Declare any other tasks whose work a new task consumes in `uses` at dispatch. For `cleanup`, pass the bound identity, observed empty `services` array and any additional task keys in `consumers`. Confirm exits and check all service inventories. Transfer the resulting `clearance` privately to the VM for [scratch release](run-tools.md#vm-tasks). Then pass the VM result as `receipt` alongside `task`, `cycle`, `agent`, `vm`, `directory` and `workspace` to `release`. This final operation records the release.
+- `observe` reads one inventory per active VM and the last 600 transcript characters per running task. Confirm the Herdr machine and SSH deployment refer to the same VM before using `--deploy`. This optional check verifies the remote tools and reports free bytes, recent evidence names and unconfirmed case markers. `--changes-only` compares status and transcript with the last archived observation. Explicit VM facts remain visible. Live reads never advance the journal.
+- Archive final status using the assignment or a JSON object with just the task key. Review the report, paths, private services and last consumers. Declare dependencies in `uses` at dispatch.
+- Run `"$leader" close-task "$run" 01-reader` to stop a reviewed idle worker and confirm shell return and pane closure. Changed output requires fresh review. Retain the work directory while consumers need it.
+- After checking empty service inventories and consumer exits, run `"$leader" close-task "$run" 01-reader --services-empty > clearance.json`. Add `--consumer TASK` for each additional consumer. The command checks all declared and recorded consumers before stopping the worker. If the clearance response was lost, inspect the journal and VM state. While cleanup is pending, repeating the same command returns the same clearance. Never repeat VM deletion on the strength of a clearance alone.
+- Transfer clearance privately to the VM for [scratch release](run-tools.md#vm-tasks). Review the VM response and run `"$leader" record-release "$run" 01-reader < receipt.json`. Only the matching VM receipt closes the outstanding release. If recording was interrupted or its acknowledgement was lost, resubmit the identical receipt. The leader completes any missing journal entry without repeating the VM operation. Device cleanup stays with the assigned operator.

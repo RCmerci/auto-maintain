@@ -1,11 +1,16 @@
 """Produce a short-lived, single-operation handoff after the leader's explicit decision."""
 
+import difflib
 import re
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from constraints import canonical, digest, oid, require, text_field
+from media import PlayerInspection, attachment_links, match_body, stage_media, verify_links
 from operations import fingerprints
+from publish import changed_paths, matching_prs
+from stack import github_api
 
 FIELDS = {
     "commit": {"message"},
@@ -143,7 +148,9 @@ def permit(state, cycle, spec, inspect_stack, record):
                 else:
                     key = side + "_url"
                     require(spec["body"].count(previous[key]) == 1, "Preserve existing comparison")
-                    retained[key] = previous[key]
+                    retained[side] = dict(
+                        url=previous[key], path=proof["comparison"][side], sha256=digests[side]
+                    )
     else:
         require(not media, "No media assigned")
     now = datetime.now(timezone.utc)
@@ -189,3 +196,87 @@ def permit(state, cycle, spec, inspect_stack, record):
         ),
     )
     return dict(handoff, fingerprint=key)
+
+
+def inspect_publication(state, ticket):
+    """Read back one PR handoff without issuing a write or manufacturing a receipt."""
+
+    fingerprint = ticket.pop("fingerprint")
+    intent = state.events[ticket["intent"]]
+    spec = ticket["request"]
+    require(
+        intent["kind"] == "intent"
+        and spec["action"] in ("create", "edit")
+        and intent["fingerprint"] == fingerprint == digest(canonical(ticket)),
+        "Unbound PR handoff",
+    )
+    api = github_api(state.run)
+    prs = matching_prs(ticket)
+    if len(prs) != 1:
+        return dict(matches=False, differences={"pr_count": len(prs)})
+    number = prs[0]["number"]
+    path = f"/pulls/{number}"
+    pr = api(path, "-H", "Accept: application/vnd.github.full+json")
+    commit = api("/git/commits/" + spec["head"])
+    saved = state.publication[ticket["cycle"]]["commit"]
+    total, files = changed_paths(api(path + "/files", "--paginate", "--slurp"))
+    differences = {}
+
+    def check(field, actual, expected):
+        if actual != expected:
+            differences[field] = dict(actual=actual, expected=expected)
+
+    check("number", pr["number"], spec.get("number", number))
+    check("url", pr["html_url"], f"https://{state.run['host']}/{state.run['repo']}/pull/{number}")
+    check("state", pr["state"], "open")
+    check("draft", pr["draft"], False)
+    check("actor", pr["user"]["login"], spec["actor"])
+    if spec["action"] == "create":
+        check("title", pr["title"], spec["title"])
+    for side, branch, sha in (
+        ("head", ticket["branch"], spec["head"]),
+        ("base", ticket["base"], ticket["parent"]),
+    ):
+        check(side, pr[side]["sha"], sha)
+        check(side + "_branch", pr[side]["ref"], branch)
+        check(side + "_repo", pr[side]["repo"]["id"], state.run["repo_id"])
+    check("parents", [p["sha"] for p in commit["parents"]], [ticket["parent"]])
+    check("tree", commit["tree"]["sha"], ticket["tree"])
+    for field in ("author", "committer"):
+        check(field, commit[field]["name"], saved[field])
+    check("count", total, pr["changed_files"])
+    check("paths", files, sorted(ticket["paths"]))
+    body = pr["body"]
+    badge = re.search(r"<!-- devin-review-badge-begin -->.*?<!-- devin-review-badge-end -->\s*\Z", body, re.S)
+    links = {}
+    players = []
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        slots = stage_media(folder, spec)
+        match = match_body(ticket, body, slots)
+        if not match:
+            differences["body"] = "\n".join(
+                difflib.unified_diff(
+                    spec["body"].splitlines(), body.splitlines(), "approved", "observed", lineterm=""
+                )
+            )[:2048]
+            plain = body[: badge.start()] if badge else body
+            match = match_body(ticket, plain, slots) or match_body(ticket, plain, slots, video_links=True)
+        if match:
+            links = attachment_links(ticket, match.groupdict())
+            parser = PlayerInspection(links)
+            try:
+                verify_links(ticket, links, slots, pr["body_html"], folder, parser)
+                players = parser.signed
+            except SystemExit as error:
+                differences["media"] = str(error)
+    return dict(
+        matches=not differences,
+        number=number,
+        url=pr["html_url"],
+        differences=differences,
+        badge_marker=bool(badge),
+        signed_players=players,
+        links=links,
+        body_digest=digest(body.encode()),
+    )
