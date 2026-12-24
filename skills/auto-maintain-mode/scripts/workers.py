@@ -2,10 +2,12 @@
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -47,7 +49,8 @@ def brief(state, spec):
         path = Path(spec["workspace"])
         require(path.name == pin, "Use the pinned specialist workspace")
         lines.append(
-            f"Read {path}/.pi/skills/auto-maintain-{mode}-mode/SKILL.md. Follow the {role} section only."
+            f"Read {path}/.pi/skills/auto-maintain-{mode}-mode/SKILL.md. Follow the {role} section only. "
+            "Supply only your role's share of the cycle evidence. Never switch modes."
         )
     capture = spec.get("capture", "none")
     require(
@@ -272,6 +275,7 @@ def consumer_exits(state, key, extra):
 def record_release(state, key, receipt, record):
     """Resume the two journal appends without ever repeating the VM operation."""
     task = state.tasks[key]
+    require(key + "-stop" not in state.pending_writes, "Reconcile pane closure first")
     intent = key + "-cleanup"
     cleanup = state.events.get(intent)
     require(
@@ -298,6 +302,41 @@ def record_release(state, key, receipt, record):
     return receipt
 
 
+def terminal_width(row):
+    """Count printable cells, leaving complex terminal sequences for manual review."""
+    if not row.isprintable():
+        return None
+    return sum(
+        2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+        for char in row
+        if not unicodedata.combining(char)
+    )
+
+
+def scrollbar_disappeared(reviewed, live, vm, name):
+    """Verify scrollbar removal across the entire visible body, excluding scrollback."""
+    before, after = reviewed.split("\n"), live.split("\n")
+    if len(before) != len(after) or before[-7:] != after[-7:]:
+        return False
+    footer = before[-7:]
+    if len(footer) != 7 or footer[0] or footer[2] or footer[-1]:
+        return False
+    if not re.fullmatch("─+", footer[1]) or footer[3] != footer[1]:
+        return False
+    width = len(footer[1])
+    end = len(before) - 7
+    visible = herdr(vm, "agent", "read", name, "--source", "visible", output=False).split("\n")
+    start = len(after) - len(visible)
+    if start < 0 or after[start:] != visible or before[:start] != after[:start]:
+        return False
+    if any(terminal_width(row) != width for row in before[start:end]):
+        return False
+    track = "".join(row[-1] for row in before[start:end])
+    if not re.fullmatch("│{2,}┃{2,}", track):
+        return False
+    return all(before[i][:-1].rstrip(" ") == after[i] for i in range(start, end))
+
+
 def execute(state, action, spec, record, root):
     if action == "brief":
         return dict(brief=brief(state, spec))
@@ -305,37 +344,48 @@ def execute(state, action, spec, record, root):
         return start(state, spec, record, root)
     key = label(spec["task"])
     task = state.tasks[key]
-    for field in ("cycle", "vm", "agent", "directory", "workspace"):
-        require(task[field] == spec[field], "Worker identity changed")
-    vm, name, pane, cycle = task["vm"], task["agent"], task["pane"], task["cycle"]
-    if action in ("cleanup", "release"):
-        require(key + "-stop" not in state.pending_writes, "Reconcile pane closure first")
-        if action == "release":
-            return record_release(state, key, spec["receipt"], record)
-        require(task["status"] == "exited" and not inventory(vm, name), "Reconcile worker exit first")
-        require(spec["services"] == [], "Inspect active services")
-        intent = key + "-cleanup"
-        clearance = dict(
-            task=task["directory"],
-            intent=intent,
-            exit=task["exited_key"],
-            services=[],
-            consumers=consumer_exits(state, key, spec.get("consumers", [])),
-        )
-        record(intent, dict(kind="intent", cycle=cycle, action="release", task=key, clearance=clearance))
-        return clearance
+    if set(spec) != {"task"}:
+        for field in ("cycle", "vm", "agent", "directory", "workspace"):
+            require(task[field] == spec[field], "Worker identity changed")
+    status, path = archive_transcript(task, key, root)
+    report = dict(agent_status=status, transcript=str(path))
+    record(
+        f"{key}-read-{len(state.events)}", dict(kind="observation", cycle=task["cycle"], task=key, **report)
+    )
+    return report
+
+
+def archive_transcript(task, key, root):
+    vm, name = task["vm"], task["agent"]
     agent = inventory(vm, name)
-    require(agent and agent["pane_id"] == pane and task["status"] == "running", "Reconcile live worker")
+    require(
+        agent and agent["pane_id"] == task["pane"] and task["status"] == "running", "Reconcile live worker"
+    )
     transcript = read_transcript(vm, name)
-    path = root / (key + "-" + digest(transcript.encode()) + ".txt")
-    if "reviewed" in spec:
-        require(str(path) == spec["reviewed"], "Worker output changed. Archive and review again")
-    path.write_text(transcript)
-    if action == "status":
-        report = dict(agent_status=agent["agent_status"], transcript=str(path))
-        record(f"{key}-read-{len(state.events)}", dict(kind="observation", cycle=cycle, task=key, **report))
-        return report
-    require(agent["agent_status"] in ("done", "idle"), "Active or uncertain worker")
+    sha = digest(transcript.encode())
+    path = root / f"{key}-{sha}.txt"
+    if path.exists():
+        require(not path.is_symlink() and file_digest(path) == sha, "Worker archive changed")
+    else:
+        with path.open("x") as stream:
+            stream.write(transcript)
+    return agent["agent_status"], path
+
+
+def stop_reviewed(state, key, previous, record, root):
+    task = state.tasks[key]
+    vm, name, pane, cycle = task["vm"], task["agent"], task["pane"], task["cycle"]
+    require(previous.parent == root and not previous.is_symlink(), "Invalid worker archive")
+    content = previous.read_bytes()
+    require(previous == root / f"{key}-{digest(content)}.txt", "Worker archive changed")
+    status, path = archive_transcript(task, key, root)
+    require(status in ("done", "idle"), "Active or uncertain worker")
+    if previous != path and not scrollbar_disappeared(content.decode(), path.read_text(), vm, name):
+        change = dict(
+            status="review_required", transcript=str(path), sha256=file_digest(path), previous=str(previous)
+        )
+        print(json.dumps(change))
+        raise SystemExit("Worker output changed. Review the archived change before closing")
     intent = key + "-stop"
     require(intent not in state.events, "Exit already requested. Reconcile worker state")
     record(intent, dict(kind="intent", cycle=cycle, action="stop", task=key, agent=name, pane=pane))
@@ -424,27 +474,30 @@ def observe(state, selected, changes_only, deploy):
     )
 
 
-def bound_task(state, key, **fields):
-    task = state.tasks[key]
-    return dict(
-        task=key, **{f: task[f] for f in ("cycle", "vm", "agent", "directory", "workspace")}, **fields
-    )
-
-
-def close_task(state, key, services_empty, consumers, record, root):
+def close_task(state, key, services_empty, consumers, record, root, reviewed_sha256):
     """Exit a reviewed worker and optionally issue its VM cleanup clearance."""
     task = state.tasks[key]
     require(not consumers or services_empty, "Consumers apply to cleanup only")
     retry = {key + "-cleanup"} if services_empty and task["status"] == "exited" else set()
     require(state.pending_writes.keys() <= retry, "Reconcile outstanding actions before closeout")
+    exits = consumer_exits(state, key, consumers) if services_empty else None
     if task["status"] == "running":
-        if services_empty:
-            consumer_exits(state, key, consumers)
         previous = task.get("observation")
         require(previous and previous["agent_status"] in ("done", "idle"), "Archive and review final status")
-        spec = bound_task(state, key, reviewed=previous["transcript"])
-        result = execute(state, "stop", spec, record, root)
+        reviewed = previous["transcript"]
+        if reviewed_sha256 is not None:
+            require(re.fullmatch("[a-f0-9]{64}", reviewed_sha256), "Invalid review digest")
+            reviewed = str(root / f"{key}-{reviewed_sha256}.txt")
+        result = stop_reviewed(state, key, Path(reviewed), record, root)
         if not services_empty:
             return result
     require(services_empty, "Confirm services and consumers before cleanup")
-    return execute(state, "cleanup", bound_task(state, key, services=[], consumers=consumers), record, root)
+    require(
+        task["status"] == "exited" and not inventory(task["vm"], task["agent"]), "Reconcile worker exit first"
+    )
+    intent = key + "-cleanup"
+    clearance = dict(
+        task=task["directory"], intent=intent, exit=task["exited_key"], services=[], consumers=exits
+    )
+    record(intent, dict(kind="intent", cycle=task["cycle"], action="release", task=key, clearance=clearance))
+    return clearance

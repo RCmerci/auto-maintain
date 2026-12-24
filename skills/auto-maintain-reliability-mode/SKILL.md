@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Preserve guarantees through interruptions
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## Investigate
 
 - Name a guarantee, its owner, and the boundary between a side effect and acknowledgment. Inspect crashes, partial writes, timeouts, cancellation, retry, disconnection, restart, and shutdown.

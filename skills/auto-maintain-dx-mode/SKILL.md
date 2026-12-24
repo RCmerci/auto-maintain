@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Remove repeatable development friction
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## Investigate
 
 - Replay setup from a clean checkout in an isolated VM. Compare local and CI build, test, lint, and run paths. Find the first hidden prerequisite or confusing diagnostic.

@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app_evidence import check_app_evidence, check_urls
-from constraints import instant, read_input, require
+from constraints import instant, parse_object, read_input, require
 from operations import TOOLS, fingerprints
 from report import metrics, progress, reconcile
 from run_state import RunState, context
@@ -67,7 +67,7 @@ def main():
         sub = commands.add_parser(command)
         sub.add_argument("run", type=Path)
         if command == "worker":
-            sub.add_argument("action", choices=["brief", "start", "status", "stop", "cleanup", "release"])
+            sub.add_argument("action", choices=["brief", "start", "status"])
         if command == "permit":
             sub.add_argument("cycle")
         if command == "observe":
@@ -79,6 +79,7 @@ def main():
         if command in ("close-task", "record-release"):
             sub.add_argument("task")
         if command == "close-task":
+            sub.add_argument("--reviewed-sha256", help="Digest of a reviewed replacement transcript")
             sub.add_argument("--services-empty", action="store_true", help="Request cleanup clearance")
             sub.add_argument("--consumer", action="append", default=[])
         if command in ("record-result", "record-pr"):
@@ -108,7 +109,7 @@ def main():
         if op == "init":
             save(path, journal)
             return
-        journal = json.loads(path.read_text())
+        journal = parse_object(path.read_text())
         if op == "show":
             print(json.dumps(journal, ensure_ascii=False, indent=2))
             return
@@ -181,24 +182,21 @@ def main():
 
             print(json.dumps(observe(state, args.task, args.changes_only, args.deploy)))
         elif args.command in ("close-task", "record-release"):
-            from workers import bound_task, close_task, execute
+            from workers import close_task, record_release
 
             if args.command == "close-task":
-                result = close_task(state, args.task, args.services_empty, args.consumer, record, root)
-            else:
-                result = execute(
-                    state, "release", bound_task(state, args.task, receipt=read_input()), record, root
+                result = close_task(
+                    state, args.task, args.services_empty, args.consumer, record, root, args.reviewed_sha256
                 )
+            else:
+                result = record_release(state, args.task, read_input(), record)
             print(json.dumps(result))
         elif args.command == "plan":
             print(json.dumps(state.plan(datetime.now(timezone.utc)), ensure_ascii=False, indent=2))
         elif args.command == "worker":
-            from workers import bound_task, execute
+            from workers import execute
 
-            spec = read_input()
-            if args.action == "status" and set(spec) == {"task"}:
-                spec = bound_task(state, spec["task"])
-            print(json.dumps(execute(state, args.action, spec, record, root)))
+            print(json.dumps(execute(state, args.action, read_input(), record, root)))
         elif args.command == "permit":
             from publication import permit
 

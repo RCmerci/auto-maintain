@@ -10,30 +10,13 @@ from pathlib import Path
 from statistics import median
 
 from constraints import instant, require
-from report import concurrency
+from report import concurrency, leader_usage
 
 
 def leader(data, start, stop, intervals, windows):
     first, last, usage, sleeps, pending = data
     require(first <= start <= last, "Run start outside the supplied session")
-    counts = Counter()
-    requests = []
-    output_samples = 0
-    for at, record in usage:
-        if not start <= at <= stop:
-            continue
-        if "compactions" in record:
-            counts.update(record)
-            continue
-        counts["requests"] += 1
-        counts.update(record)
-        output_samples += int("output_tokens" in record)
-        if "input_tokens" in record and "cached_input_tokens" in record:
-            requests.append((at, record["input_tokens"] - record["cached_input_tokens"]))
-    if output_samples != counts["requests"]:
-        counts.pop("output_tokens", None)
-    if requests and len(requests) == counts["requests"]:
-        counts["uncached_input_tokens"] = sum(n for _, n in requests)
+    counts, output_samples, requests = leader_usage(usage, start, stop)
     for gap in windows:
         left, right = instant(gap["start"]), instant(gap["stop"])
         gap["sleep_seconds"] = concurrency(
@@ -44,7 +27,7 @@ def leader(data, start, stop, intervals, windows):
     waits = [(max(a, start), min(b, stop)) for a, b in sleeps if a < stop and b > start]
     combined = concurrency(intervals + waits)["wall_seconds"]
     return {
-        "usage": dict(counts) or None,
+        "usage": counts,
         "output_samples": output_samples,
         "complete": last >= stop,
         "pending_sleep": any(at < stop for at in pending),
@@ -180,7 +163,7 @@ def window(row, seconds):
         requests = usage.get("requests", 0)
         if requests and "uncached_input_tokens" in usage:
             rates["uncached_input_tokens_per_request"] = usage["uncached_input_tokens"] / requests
-        if requests and observed["output_samples"] == requests:
+        if requests and "output_tokens" in usage:
             rates["output_tokens_per_request"] = usage["output_tokens"] / requests
         if seconds and not observed["pending_sleep"]:
             rates["sleep_without_workers_fraction"] = observed["sleep_without_workers_seconds"] / seconds

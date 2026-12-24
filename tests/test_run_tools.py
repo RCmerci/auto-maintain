@@ -4,9 +4,10 @@ import datetime
 import json
 import shutil
 import subprocess
+import sys
 import unittest
 
-from test_operations import Sandbox, sha
+from test_operations import TOOLS, Sandbox, sha
 
 
 class RunTools(Sandbox):
@@ -18,6 +19,44 @@ class RunTools(Sandbox):
         self.record("note", "note", title="Worked", lines=["Replay is available"])
         self.assertEqual(self.cli("leader", "finish", self.run)["helpers"], ["measure.py"])
         self.assertFalse((self.repo / "tmp").exists())
+
+    def test_metrics_ignore_missing_usage_outside_window(self):
+        rollout = self.root / "leader.jsonl"
+        rows = [
+            dict(timestamp="2000-01-01T00:00:00Z", payload={}),
+            dict(timestamp=self.ctx["started_at"], payload={"usage": {"output_tokens": 0}}),
+            dict(timestamp="2100-01-01T00:00:00Z"),
+            dict(timestamp="2100-01-01T00:00:01Z", payload=None),
+        ]
+        rollout.write_text("".join(json.dumps(dict(row, type="token_usage_record")) + "\n" for row in rows))
+        facts = self.cli("leader", "metrics", self.run, "--rollout", rollout)
+        self.assertEqual(facts["leader"], {"requests": 1, "output_tokens": 0})
+
+    def test_metrics_null_fields_are_unknown(self):
+        rollout = self.root / "leader.jsonl"
+        row = dict(type="token_usage_record", timestamp=self.ctx["started_at"])
+        with rollout.open("w") as stream:
+            for cache, output in ((None, 0), (50, None)):
+                usage = dict(input_tokens=100, cached_input_tokens=cache, output_tokens=output)
+                print(json.dumps(dict(row, payload={"usage": usage})), file=stream)
+        facts = self.cli("leader", "metrics", self.run, "--rollout", rollout)
+        self.assertEqual(facts["leader"], {"requests": 2, "input_tokens": 200})
+
+    def test_metrics_omit_incomplete_token_totals(self):
+        rollout = self.root / "leader.jsonl"
+        with rollout.open("w") as stream:
+            for usage in (
+                {"input_tokens": 100, "cached_input_tokens": 95, "output_tokens": 0},
+                {"input_tokens": 30},
+            ):
+                row = {
+                    "type": "token_usage_record",
+                    "timestamp": self.ctx["started_at"],
+                    "payload": {"usage": usage},
+                }
+                print(json.dumps(row), file=stream)
+        facts = self.cli("leader", "metrics", self.run, "--rollout", rollout)
+        self.assertEqual(facts["leader"], {"requests": 2, "input_tokens": 130})
 
     def test_metrics_count_overlaps_once_and_unknown_usage_separately(self):
         for key in ("a", "b"):
@@ -56,6 +95,97 @@ class RunTools(Sandbox):
         self.assertIsNone(facts["tasks"]["b"]["estimated_tokens"])
         path.write_text("↑90k ↓90k R90M CH99%")
         self.cli("leader", "metrics", self.run, ok=False)
+
+    def test_uploaded_video_diagnostics_are_bounded_and_failures_propagate(self):
+        source = self.root / "review.mp4"
+        source.write_bytes(b"reviewed video")
+        self.fake(
+            "curl",
+            """
+Path(args[args.index("--output")+1]).write_bytes((root/"review.mp4").read_bytes())
+print("200")
+""",
+        )
+        self.fake(
+            "ffprobe",
+            """
+print(json.dumps(dict(streams=[dict(width=16,height=16,codec_name="mpeg4")],
+                      packets=[dict(pts_time="0",dts_time="0")],format=dict(duration="1"))))
+""",
+        )
+        self.fake(
+            "ffmpeg",
+            """
+for _ in range(500):
+    print("repeated timestamp diagnostic", file=sys.stderr)
+print("frame=24")
+sys.exit(int((root/"fail").exists()))
+""",
+        )
+        cmd = [
+            sys.executable,
+            "-B",
+            TOOLS / "media.py",
+            "verify-upload",
+            source,
+            "https://github.com/user-attachments/assets/video",
+            "--host",
+            "github.com",
+            "--sha256",
+            sha(source.read_bytes()),
+        ]
+        for fail in (False, True):
+            if fail:
+                (self.root / "fail").touch()
+            result = subprocess.run(
+                cmd, capture_output=True, text=True, env=dict(self.env, TMPDIR=str(self.root)), cwd=self.root
+            )
+            self.assertEqual(result.returncode != 0, fail)
+            self.assertLess(len(result.stdout + result.stderr), 2000)
+            self.assertIn("500", result.stderr)
+            self.assertIn("repeated timestamp diagnostic", result.stderr)
+            if not fail:
+                self.assertEqual(json.loads(result.stdout)["video"]["frames"], 24)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_verify_uploaded_webm_without_duration(self):
+        source = self.root / "review.webm"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=128x96:r=8:d=1",
+                "-live",
+                "1",
+                source,
+            ],
+            check=True,
+        )
+        self.fake(
+            "curl",
+            """
+Path(args[args.index("--output")+1]).write_bytes((root/"review.webm").read_bytes())
+print("200")
+""",
+        )
+        result = self.cli(
+            "media",
+            "verify-upload",
+            source,
+            "https://github.com/user-attachments/assets/video",
+            "--host",
+            "github.com",
+            "--sha256",
+            sha(source.read_bytes()),
+        )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["video"]["frames"], 8)
+        self.assertIsNone(result["video"]["duration"])
+        self.cli("media", "clip", source, self.root / "clip.mp4", "--start", "0", "--end", "0.5", ok=False)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
     def test_review_video_artifacts(self):

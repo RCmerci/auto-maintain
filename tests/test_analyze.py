@@ -220,7 +220,12 @@ class Analysis(unittest.TestCase):
                 "response_item",
                 {"type": "custom_tool_call", "name": "exec", "input": command or self.init_command()},
             ),
-            (3, "token_usage_record", {"usage": {"output_tokens": 20}}),
+            (
+                3,
+                "token_usage_record",
+                {"usage": {"input_tokens": 100, "cached_input_tokens": 95, "output_tokens": 20}},
+            ),
+            (3, "compacted", {}),
             (4, "token_usage_record", {"usage": {"input_tokens": 20}}),
             (end, "response_item", {"type": "message"}),
         ]
@@ -253,12 +258,35 @@ class Analysis(unittest.TestCase):
         self.assertEqual(saved["leader_through"], "2026-01-01T00:00:05+00:00")
         self.assertEqual(list(saved["rates"]), ["worker_gap_fraction"])
 
-    def test_missing_output_is_unknown(self):
+    def test_null_samples_and_missing_usage_outside_window(self):
         self.add(9, "last", "note")
         self.write()
         self.rollout()
-        self.invoke(SESSION)
+        path = self.home / "sessions" / f"rollout-{SESSION}.jsonl"
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        rows[4]["payload"]["usage"].update(cached_input_tokens=None, output_tokens=None)
+        for second, payload in ((11, {}), (12, None)):
+            rows.append(dict(ordinal=len(rows), timestamp=at(second), type="token_usage_record", payload=payload))
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        result = self.invoke(SESSION)["leader"]
+        self.assertEqual(result["usage"], {"requests": 2, "compactions": 1, "input_tokens": 120})
+        self.assertEqual(result["output_samples"], 1)
+        self.assertEqual(result["requests_with_cache_data"], 1)
+        self.assertEqual(self.invoke("--history")[0]["leader_usage"], result["usage"])
+
+    def test_partial_usage_keeps_observed_samples(self):
+        self.add(9, "last", "note")
+        self.write()
+        self.rollout()
+        observed = self.invoke(SESSION)
+        self.assertEqual(observed["gaps"][0]["usage_records"], 2)
+        self.assertEqual(observed["gaps"][0]["observed_uncached_input_tokens"], 5)
+        self.assertEqual(
+            observed["leader"]["largest_uncached_inputs"], [{"at": "2026-01-01T00:00:03+00:00", "tokens": 5}]
+        )
         row = self.invoke("--history")[0]
+        self.assertEqual(row["leader_usage"], {"requests": 2, "compactions": 1, "input_tokens": 120})
+        self.assertEqual(row["requests_with_cache_data"], 1)
         self.assertNotIn("output_tokens_per_request", row["rates"])
         self.assertEqual(row["output_samples"], 1)
 

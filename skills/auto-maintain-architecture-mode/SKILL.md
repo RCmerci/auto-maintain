@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Give state and policy a clear owner
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## Investigate
 
 - Trace a real change with excessive impact. Find cycles, mixed responsibilities, duplicated business rules, multiple owners, inverted dependencies, leaked internals, and parameter chains.

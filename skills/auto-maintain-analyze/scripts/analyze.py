@@ -10,15 +10,9 @@ from pathlib import Path
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "auto-maintain-mode/scripts"))
-from constraints import instant, label, require
+from constraints import instant, label, parse_object, require
 from history import compare, history, leader, profile, select
-from report import concurrency, meter
-
-
-def unique(pairs):
-    obj = dict(pairs)
-    require(len(obj) == len(pairs), "Duplicate JSON key")
-    return obj
+from report import concurrency, meter, token_counts
 
 
 def private(path):
@@ -60,7 +54,7 @@ def session(session_id):
                 continue
             p = row.get("payload", {})
             if kind == "token_usage_record":
-                usage.append((at, p["usage"]))
+                usage.append((at, token_counts(row)))
             elif kind == "compacted":
                 usage.append((at, {"compactions": 1}))
             elif p.get("type") in ("function_call", "custom_tool_call"):
@@ -157,7 +151,7 @@ def snapshot(root):
     private(root)
     private(path)
     require(path.is_file(), "Expected a regular journal file")
-    return json.loads(path.read_bytes(), object_pairs_hook=unique)
+    return parse_object(path.read_bytes())
 
 
 def analyze(root, data, rollout=None):

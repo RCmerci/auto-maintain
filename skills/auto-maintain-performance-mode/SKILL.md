@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Remove a measured bottleneck
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## Investigate
 
 - Inspect startup, frequent operations, repeated work, CPU, memory, and I/O. Select one user-visible operation and a correctness check.

@@ -36,7 +36,11 @@ elif op==['agent','prompt']:
     (root/'sent').write_text(args[5])
     out={}
 elif op==['agent','read']:
-    print(a.get("text","task report"))
+    if args[5:]==['--source','visible']:
+        print(a['visible'])
+    else:
+        assert args[5:]==['--source','recent-unwrapped','--lines','200']
+        print(a.get("text","task report"))
     sys.exit(0)
 elif op==['agent','send-keys']:
     assert args[4:]==[a['name'],'ctrl+d']
@@ -126,6 +130,75 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.cli("leader", "record-release", run, "case1", data=receipt)
         self.assertEqual(self.cli("leader", "finish", run)["outstanding"], [])
 
+    def test_close_accepts_only_disappearing_terminal_scrollbar(self):
+        self.worker_call("start")
+        active = self.root / "active"
+        agent = json.loads(active.read_text())
+        lines = ["result " + str(n) for n in range(30)]
+        lines[1] = "\u7ed3\u679c \uff11"
+        footer = ["", "─" * 119, "", "─" * 119, "workspace", "usage"]
+        decorated = [line.ljust(118) + bar for line, bar in zip(lines, "│" * 28 + "┃┃")]
+        decorated[1] = lines[1] + " " * (118 - 7) + "│"
+
+        def show(rows, history="history", visible=None):
+            text = "\n".join([history.ljust(118) + "│"] + rows)
+            viewport = "\n".join(rows if visible is None else visible)
+            active.write_text(json.dumps(dict(agent, text=text, visible=viewport)))
+
+        show(decorated + footer)
+        self.worker_call("status")
+        args = ("leader", "close-task", self.run, "case1")
+        for changed in (
+            ["different"] + lines[1:] + footer,
+            [lines[0], "\u7ed3\u679c \uff12"] + lines[2:] + footer,
+            lines + footer[:-1] + ["new usage"],
+            decorated[:-1] + lines[-1:] + footer,
+            decorated[:-4] + lines[-4:] + footer,
+            lines + [""] + footer,
+        ):
+            show(changed)
+            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
+            self.assertTrue(active.exists())
+        show(lines + footer, history="changed")
+        self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
+        show(lines + footer, visible=["changed"] + lines[1:] + footer)
+        self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
+        show(lines + footer)
+        self.assertEqual(self.cli(*args)["status"], "exited")
+
+    def test_status_records_every_read_and_reuses_unchanged_archive(self):
+        self.run = self.run.rename(self.root / self.ctx["run_id"])
+        self.worker_call("start")
+        first = self.worker_call("status")
+        self.assertEqual(self.worker_call("status"), first)
+        self.assertEqual(self.worker_call("status"), first)
+        self.assertEqual([str(p) for p in self.run.glob("case1-*.txt")], [first["transcript"]])
+        report = self.cli("../../auto-maintain-analyze/scripts/analyze", self.run)
+        task = report["tasks"]["case1"]
+        ready = task["after_ready"]
+        self.assertEqual((task["observations"], ready["rereads"], ready["changed"]), (3, 2, 0))
+
+    def test_close_archives_changes_and_requires_review_of_exact_version(self):
+        self.worker_call("start")
+        self.worker_call("status")
+        active = self.root / "active"
+        agent = json.loads(active.read_text())
+        active.write_text(json.dumps(dict(agent, text="new evidence")))
+        args = ("leader", "close-task", self.run, "case1", "--services-empty")
+        self.worker_call("stop", ok=False)
+        self.assertTrue(active.exists())
+        change = self.cli(*args, ok=False)
+        self.assertEqual(change["status"], "review_required")
+        archive = self.run / ("case1-" + change["sha256"] + ".txt")
+        self.assertEqual(archive.read_text().strip(), "new evidence")
+        self.assertEqual(self.cli(*args, ok=False), change)
+        active.write_text(json.dumps(dict(agent, text="newer evidence")))
+        latest = self.cli(*args, "--reviewed-sha256", change["sha256"], ok=False)
+        self.assertNotEqual(latest["sha256"], change["sha256"])
+        self.assertTrue(active.exists())
+        result = self.cli(*args, "--reviewed-sha256", latest["sha256"])
+        self.assertEqual(result["exit"], "case1-exited")
+
     def test_close_checks_consumers_before_exit(self):
         self.worker_call("start")
         self.worker_call("status")
@@ -176,6 +249,21 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.assertIn("case1-cleanup", self.cli("leader", "progress", self.run)["pending_writes"])
         self.assertEqual(self.cli(*release, data=receipt), receipt)
         self.assertFalse(self.cli("leader", "finish", self.run)["pending_writes"])
+
+    def test_specialist_brief_limits_evidence_and_mode(self):
+        self.candidate()
+        self.checklist(timing_sensitive=False)
+        for phase in ("investigate", "implement", "verify"):
+            paths = ["source"] if phase == "implement" else []
+            prompt = self.worker_call("brief", phase=phase, mode="bugfix", item="tap", paths=paths)["brief"]
+            self.assertIn(f"Follow the {phase} section only.", prompt)
+            self.assertEqual(prompt.count("Supply only your role's share of the cycle evidence."), 1)
+            self.assertEqual(prompt.count("Never switch modes."), 1)
+            self.assertIn("Product edits: source." if paths else "Product edits: none.", prompt)
+        for phase in ("baseline", "publish"):
+            prompt = self.worker_call("brief", phase=phase)["brief"]
+            self.assertNotIn("cycle evidence", prompt)
+            self.assertNotIn("switch modes", prompt)
 
     def test_role_specific_limits(self):
         pub = self.worker_call("brief", phase="publish")["brief"]
@@ -278,7 +366,10 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.worker_call("start")
         self.worker_call("start", ok=False)
         self.worker_call("start", task="other", agent="other", directory="/vm/tasks/other", ok=False)
-        self.worker_call("release", ok=False)
+        close = ("leader", "close-task", self.run, "case1")
+        release = ("leader", "record-release", self.run, "case1")
+        receipt = dict(task="/vm/tasks/case1", intent="case1-cleanup", released=True)
+        self.cli(*release, data=receipt, ok=False)
         self.worker_call("status", vm="vm2", ok=False)
         self.assertEqual(self.worker_call("status")["agent_status"], "idle")
         facts = self.cli("leader", "progress", self.run)
@@ -287,20 +378,18 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         original = json.loads(p.read_text())
         for change in [dict(agent_status="running"), dict(pane_id="alien")]:
             p.write_text(json.dumps(dict(original, **change)))
-            self.worker_call("stop", ok=False)
+            self.cli(*close, ok=False)
             self.assertTrue(p.exists())
         p.write_text(json.dumps(original))
-        self.worker_call("stop")
+        self.cli(*close)
         self.assertFalse(p.exists())
         self.cli("leader", "finish", self.run, ok=False)
-        self.worker_call("cleanup", services=["unknown"], ok=False)
-        self.worker_call("cleanup", services=[], consumers=["missing"], ok=False)
-        clearance = self.worker_call("cleanup", services=[])
+        self.cli(*close, ok=False)
+        self.cli(*close, "--services-empty", "--consumer", "missing", ok=False)
+        clearance = self.cli(*close, "--services-empty")
         self.assertEqual(clearance["exit"], "case1-exited")
-        self.worker_call("release", receipt=dict(task="/vm/tasks/case1", released=True), ok=False)
-        self.worker_call(
-            "release", receipt=dict(task="/vm/tasks/case1", intent=clearance["intent"], released=True)
-        )
+        self.cli(*release, data=dict(task="/vm/tasks/case1", released=True), ok=False)
+        self.cli(*release, data=receipt)
         final = self.cli("leader", "finish", self.run)
         self.assertEqual(final["outstanding"], [])
         self.assertEqual(final["tasks"]["case1"]["status"], "released")

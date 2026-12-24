@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Remove a concept a maintainer must track
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## Investigate
 
 - Trace one operation. Look for dead code, pass-through wrappers, premature abstractions, repeated logic or validation, and unnecessary generics or interfaces.

@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from fractions import Fraction
 from pathlib import Path
@@ -207,12 +208,32 @@ def video_input(source):
     ]
 
 
+def video_output(command, *, timeout, text=False):
+    """Keep decoder diagnostics out of the review transcript while preserving failures."""
+    with tempfile.NamedTemporaryFile(prefix="media-", suffix=".log", delete=False) as log:
+        try:
+            return subprocess.check_output(command, stderr=log, timeout=timeout, text=text)
+        finally:
+            log.seek(0)
+            first = log.readline(300)
+            if first:
+                log.seek(0)
+                count = sum(1 for _ in log)
+                sample = first.decode(errors="replace").strip()
+                print(
+                    f"{command[0]}: {count} diagnostic lines, log {log.name}, first: {sample}",
+                    file=sys.stderr,
+                )
+            else:
+                Path(log.name).unlink()
+
+
 def probe_video(source, *, packets=False):
     entries = "stream=width,height,codec_name,r_frame_rate,avg_frame_rate,duration:format=duration"
     if packets:
         entries += ":packet=pts_time,dts_time"
     info = json.loads(
-        subprocess.check_output(
+        video_output(
             [
                 "ffprobe",
                 "-v",
@@ -244,7 +265,7 @@ def inspect_video(source):
             missing=len(packets) - len(values), reversals=sum(a > b for a, b in zip(values, values[1:]))
         )
     # Use sequential timestamps only for the null sink. Sparse captures can have duplicate PTS.
-    progress = subprocess.check_output(
+    progress = video_output(
         video_input(source)
         + [
             "-vf",
@@ -270,7 +291,7 @@ def inspect_video(source):
     require(counts and int(counts[-1]), "No decoded frames")
     return dict(
         **{k: stream[k] for k in ("width", "height", "codec_name")},
-        duration=float(info["format"]["duration"]),
+        duration=float(info["format"]["duration"]) if "duration" in info["format"] else None,
         frames=int(counts[-1]),
         timing=timing,
         sha256=file_digest(source),
@@ -282,6 +303,7 @@ def clip_video(source, output, start, end, fps):
     require(output.suffix == ".mp4" and not output.exists() and not output.is_symlink(), "Use a new MP4")
     info = probe_video(source)
     stream = info["streams"][0]
+    require("duration" in info["format"], "Clipping requires a known source duration")
     require(
         end <= float(info["format"]["duration"])
         and ("duration" not in stream or end <= float(stream["duration"])),
@@ -329,7 +351,8 @@ def clip_video(source, output, start, end, fps):
         result = inspect_video(clip)
         tolerance = float(1 / fps) + 0.001
         require(
-            abs(result["duration"] - length) <= tolerance
+            result["duration"] is not None
+            and abs(result["duration"] - length) <= tolerance
             and abs(result["frames"] / fps - length) <= tolerance,
             "Clip duration differs from requested window",
         )
@@ -351,7 +374,11 @@ def review(args):
         require(file_digest(source) == args.sha256, "Approved capture changed")
         with tempfile.TemporaryDirectory() as tmp:
             download(args.url, {args.host, *args.redirect_host}, source, Path(tmp))
-        return dict(sha256=args.sha256, verified=True)
+        result = dict(sha256=args.sha256, verified=True)
+        if source.suffix.lower() in (".mp4", ".mov", ".webm"):
+            result["video"] = inspect_video(source)
+            require(result["video"]["sha256"] == args.sha256, "Approved capture changed")
+        return result
     if args.action == "inspect":
         return inspect_video(source)
     output = args.output.absolute()

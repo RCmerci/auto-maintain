@@ -172,23 +172,43 @@ def meter(root, task, path):
         }
 
 
-def leader_usage(state, path):
-    totals = Counter()
+def token_counts(entry):
+    """Defer validation until the run window is known."""
+    payload = entry.get("payload")
+    return payload.get("usage") if isinstance(payload, dict) else None
+
+
+def leader_usage(usage, start, stop):
+    totals, samples = Counter(), Counter()
+    uncached = []
+    for at, record in usage:
+        if not start <= at <= stop:
+            continue
+        require(isinstance(record, dict), "Expected a usage object within the run window")
+        record = {key: value for key, value in record.items() if value is not None}
+        totals.update(record)
+        if "compactions" in record:
+            continue
+        totals["requests"] += 1
+        samples.update(record.keys())
+        if "input_tokens" in record and "cached_input_tokens" in record:
+            uncached.append((at, record["input_tokens"] - record["cached_input_tokens"]))
+    for field, count in samples.items():
+        if count != totals["requests"]:
+            del totals[field]
+    if uncached and len(uncached) == totals["requests"]:
+        totals["uncached_input_tokens"] = sum(n for _, n in uncached)
+    return dict(totals) or None, samples["output_tokens"], uncached
+
+
+def rollout_usage(path):
     with path.open() as stream:
         for line in stream:
             entry = json.loads(line)
-            if entry["type"] not in ("token_usage_record", "compacted"):
-                continue
-            if not state.discovery.start <= instant(entry["timestamp"]) <= state.discovery.deadline:
-                continue
             if entry["type"] == "compacted":
-                totals["compactions"] += 1
-            else:
-                totals["requests"] += 1
-                totals.update(entry["payload"]["usage"])
-    if "input_tokens" in totals and "cached_input_tokens" in totals:
-        totals["uncached_input_tokens"] = totals["input_tokens"] - totals["cached_input_tokens"]
-    return dict(totals) or None
+                yield instant(entry["timestamp"]), {"compactions": 1}
+            elif entry["type"] == "token_usage_record":
+                yield instant(entry["timestamp"]), token_counts(entry)
 
 
 def metrics(state, root, rollout):
@@ -224,6 +244,9 @@ def metrics(state, root, rollout):
             cycle = event["cycle"]
             proof = state.verified[cycle]
             publication[cycle] = (instant(state.timing[key]) - instant(state.timing[proof])).total_seconds()
+    leader = None
+    if rollout:
+        leader, _, _ = leader_usage(rollout_usage(rollout), state.discovery.start, state.discovery.deadline)
     return dict(
         tasks=tasks,
         estimated_tokens=dict(tokens) if tokens else None,
@@ -233,5 +256,5 @@ def metrics(state, root, rollout):
         task_seconds=sum(t["seconds"] for t in tasks.values()),
         by_phase={phase: concurrency(rows) for phase, rows in groups.items()},
         proof_to_pr_seconds=publication,
-        leader=leader_usage(state, rollout) if rollout else None,
+        leader=leader,
     )

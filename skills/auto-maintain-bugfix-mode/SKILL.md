@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Restore a promised behavior
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## User-perceptible fixes
 
 Treat a bug as user-perceptible if a person using the product can observe its effect, even when the cause is in storage, sync or other internal code. Examples include missing content after reopening, an incorrect date, a crash, a stalled action or unexpected navigation. State the user action and symptom. If there is no observable user effect, explain why and provide the relevant contract evidence.

@@ -54,14 +54,13 @@ The leader chooses roles, write scope, tasks, machines, consumers and leases. Se
 | C04 | `worker brief` | Role, specialist, hard stop, write and capture permissions |
 | C05 | `worker start` | Exclusive resource and overlapping write checks |
 | C06 | `worker status` | Bound session status and private transcript |
-| C07 | `worker stop` | Idle check, exit, disappearance and returned shell |
-| C08 | `worker release`, `reconcile` | Exit, release receipt and previous-cycle completion |
+| C07 | `close-task` | Idle check, exit, disappearance and returned shell |
+| C08 | `record-release`, `reconcile` | Exit, release receipt and previous-cycle completion |
 | C09 | `scratch-manager clone` | Private no-checkout clone at the expected parent |
 | C10 | `scratch-manager seed` | Independent copy of verified input bytes and modes |
 | C11 | `vm.py cache-key` | Source, lock, toolchain, platform and configuration key |
 | C12 | `vm.py run-isolated` | Private CLI state and confirmed empty server inventory |
 | C13 | `observe` | Live worker status, transcript changes and optional VM resource facts |
-| C14 | `close-task`, `record-release` | Reviewed exit, explicit clearance and matching VM release receipt |
 
 ## D. Git checkpoints and frozen candidates
 
@@ -150,7 +149,7 @@ The agent reviews applicability, upstream equivalence, open risks, the stop reas
 | H04 | `operations.py upstream` | Path intersections, tree IDs and non-publishing merge outcome |
 | H05 | `resume`, `upstream` | Active authorization, merged tip, deleted branch and dependencies |
 | H06 | `leader.py reconcile` | Identity, last event, lock, workers, refs and uncertain operations |
-| H07 | `run-isolated`, `worker cleanup` | Empty server list, task and consumer exit records |
+| H07 | `run-isolated`, `close-task --services-empty` | Empty server list, task and consumer exit records |
 | H08 | `scratch-manager release` | Owned disposable directory removed and evidence retained |
 | H09 | `cache-preview`, `cache-release` | Rechecked disposable inventory, identities and bytes |
 | H10 | `operations.py unlock` | Confirmed release, clean checkout, matching lock and absence |

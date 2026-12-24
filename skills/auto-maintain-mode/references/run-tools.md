@@ -70,7 +70,7 @@ These commands use the same journal lock, validation and idempotent append as `r
 
 Run `"$leader" metrics "$run"` during review or closeout. Task times span dispatch record to confirmed exit, or the sample time for running workers. `worker_seconds` counts overlapping time once. `task_seconds` sums individual durations. Phase timing includes time with just one active worker in that phase. `proof_to_pr_seconds` includes intervening checks and waits.
 
-Worker token estimates use the final pi meter in each task's exit transcript or the last archived status for an active task. Only digest-checked transcripts count. Inspect `missing_usage` before comparing runs. Pass `--rollout /private/session.jsonl` to count leader usage records and compactions within the recorded run window. Supply the matching session. Leader and worker counters have different precision and remain separate.
+Worker token estimates use the final pi meter in each task's exit transcript or the last archived status for an active task. Only digest-checked transcripts count. Inspect `missing_usage` before comparing runs. Pass `--rollout /private/session.jsonl` to count leader usage records and compactions within the recorded run window. Supply the matching session. Both `metrics` and `auto-maintain-analyze` omit a leader token total if any request in the window lacks that field. Uncached input requires both input and cache counts on every request. Leader and worker counters have different precision and remain separate.
 
 ## Steering
 

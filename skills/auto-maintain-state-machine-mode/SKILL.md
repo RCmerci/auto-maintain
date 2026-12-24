@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Check reachable states and progress
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## Investigate
 
 - Use the read-only methods in `investigation.md` and `$principle-model-the-domain` to locate state owners, including scattered flags. Enumerate states, events, guards, transitions, and effects.

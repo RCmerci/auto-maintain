@@ -1,11 +1,13 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 LEADER = Path(__file__).resolve().parents[1] / "skills/auto-maintain-mode/scripts/leader.py"
+ANALYZE = LEADER.parents[2] / "auto-maintain-analyze/scripts/analyze.py"
 BASE, HEAD, TREE = (c * 40 for c in "abc")
 
 
@@ -50,6 +52,23 @@ class LeaderTest(unittest.TestCase):
         state = json.loads(self.call("run-manifest", "show", self.run))
         self.assertEqual(state["context"], self.context)
         self.assertEqual(list(state["events"]), ["start"])
+
+    def test_journal_readers_reject_invalid_objects_before_use(self):
+        path = self.run / "run.json"
+        for payload, error in (
+            ('{"events":{"task":1,"task":2}}', "Repeated JSON field"),
+            ('{"events":[NaN]}', "Invalid JSON number"),
+            ('{"events":[-Infinity]}', "Invalid JSON number"),
+            ('{"events":[1e999]}', "Invalid JSON number"),
+            ("[]", "Supply a JSON object"),
+        ):
+            path.write_text(payload)
+            for args in ([LEADER, "run-manifest", "show"], [ANALYZE]):
+                with self.subTest(payload=payload, reader=args[0]):
+                    result = subprocess.run([sys.executable, *args, self.run.resolve()],
+                                            capture_output=True, text=True, timeout=20)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error, result.stderr)
 
     def opportunity(self, key, item, mode, area, priority, status, **kwargs):
         self.record(key, "opportunity", item=item, mode=mode, area=area,

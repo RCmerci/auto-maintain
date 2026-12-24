@@ -5,8 +5,6 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 # Make a test detect the right failure
 
-Under `$poteto-mode`, follow your assigned role and supply only its share of the cycle evidence. Only implementers may edit scoped files. Never delegate, publish, or switch modes.
-
 ## Investigate
 
 - Map critical user behavior to assertions using `$principle-test-behavior-not-implementation`. Identify gaps, ineffective assertions, duplicate coverage, and implementation coupling.

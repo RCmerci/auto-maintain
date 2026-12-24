@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import math
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -68,22 +70,24 @@ def within(root, name):
     return p
 
 
-def read_input():
-    """Reject duplicate decisions and nonstandard constants in an input object."""
-    import sys
-
+def parse_object(source):
     def unique(pairs):
         values = dict(pairs)
         require(len(values) == len(pairs), "Repeated JSON field")
         return values
 
-    def invalid(value):
-        raise ValueError("Invalid JSON number")
+    def finite(value):
+        number = float(value)
+        require(math.isfinite(number), "Invalid JSON number")
+        return number
 
-    data = json.load(sys.stdin, object_pairs_hook=unique, parse_constant=invalid)
+    data = json.loads(source, object_pairs_hook=unique, parse_constant=finite, parse_float=finite)
     require(isinstance(data, dict), "Supply a JSON object")
-    canonical(data)
     return data
+
+
+def read_input():
+    return parse_object(sys.stdin.read())
 
 
 def ssh_source(value):
