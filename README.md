@@ -4,15 +4,20 @@
 
 The agent decides what to investigate, what counts as evidence, whether to accept a change and which actions the user authorized. Scripts execute explicit requests, enforce constraints and preserve observations. Start with the [operator guide](skills/auto-maintain-mode/references/run-tools.md) and the [operation inventory](docs/operations.md).
 
-## Install the leader
+## Install the leader and analyzer
 
-From the repository root, link the skill into your Codex skills directory.
+From the repository root, link both skills into your Codex skills directory.
 
 ```sh
 skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
 mkdir -p "$skills_dir"
 ln -s "$PWD/skills/auto-maintain-mode" "$skills_dir/"
+ln -s "$PWD/skills/auto-maintain-analyze" "$skills_dir/"
 ```
+
+Use [Auto Maintain Analyze](skills/auto-maintain-analyze/SKILL.md) with `$auto-maintain-analyze <session-id>` or a private run directory. The analyzer traces token use, elapsed time and avoidable blocking to specific auto-maintain rules or tools. It saves one local measurement profile per run under `$XDG_STATE_HOME/auto-maintain-analyze/`, defaulting to `~/.local/state/auto-maintain-analyze/`. It leaves the source run and skill untouched.
+
+The analyzer automatically compares against the latest eligible earlier snapshot on the same repository and branch. Use `$auto-maintain-analyze --history` to list snapshots, `$auto-maintain-analyze <session-id> --baseline <older-id>` to choose a baseline, or `$auto-maintain-analyze --compare <older-id> <newer-id>` to compare saved profiles without the original logs. Comparisons use the same elapsed time from each start, match completed tasks by phase and mode, and omit rates with incomplete evidence. Refresh active runs after completion.
 
 ## Prerequisites
 

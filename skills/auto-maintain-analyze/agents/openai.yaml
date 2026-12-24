@@ -1,0 +1,4 @@
+interface:
+  display_name: "Auto Maintain Analyze"
+  short_description: "Compare auto-maintain token use and delays across runs"
+  default_prompt: "Use $auto-maintain-analyze to identify the most useful change to auto-maintain from my session and explain how to measure it."
