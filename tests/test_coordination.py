@@ -30,7 +30,7 @@ elif op==['tab','create']:
     assert '--no-focus' in args
     out={'root_pane':{'pane_id':'p1'}}
 elif op==['pane','process-info']:
-    out={'process_info':{'foreground_processes':[{'name':'zsh','cwd':str(root/'workspace')}]}}
+    out={'process_info':{'foreground_processes':[{'name':'zsh','cwd':os.environ['TEST_WORKSPACE']}]}}
 elif op==['agent','prompt']:
     assert a['name']==args[4]
     (root/'sent').write_text(args[5])
@@ -47,11 +47,12 @@ else: raise ValueError(args)
 print(json.dumps(dict(result=out)))
 """,
         )
+        self.env["TEST_WORKSPACE"] = str(self.root / BASE)
         self.request = dict(
             cycle="01",
             task="case1",
             vm="vm1",
-            workspace=str(self.root / "workspace"),
+            workspace=self.env["TEST_WORKSPACE"],
             workspace_id="w1",
             helper=str(self.worker),
             helper_sha256=sha(self.worker.read_bytes()),
@@ -194,6 +195,84 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.worker_call("start", deadline="2020-01-01T12:00:00Z", ok=False)
         self.assertFalse((self.root / "sent").exists())
 
+    def candidate(self, **fields):
+        self.record("idea", "opportunity", item="tap", mode="bugfix", area="scroll",
+                    revision=self.base, priority="normal", status="candidate", evidence="Lost tap", **fields)
+
+    def checklist(self, **fields):
+        self.record("plan", "checklist", item="tap", parent=self.base, cases={"tap": "reader"}, **fields)
+
+    def diagnosis(self):
+        return dict(trace=dict(outcome="reproduced", artifact="probe/coast.log",
+                               observed="Tap reached the guard while coasting"),
+                    control=dict(outcome="passed", artifact="probe/stable.log",
+                                 observed="Settled tap passed the same guard"),
+                    cause="Dragging stayed true after release")
+
+    def test_timing_diagnosis_precedes_writer_dispatch(self):
+        writer = dict(phase="implement", mode="bugfix", paths=["source"], item="tap")
+        diagnosis = self.diagnosis()
+        self.candidate(diagnosis=diagnosis)
+        self.worker_call("brief", ok=False, **writer)
+        self.worker_call("start", ok=False, timing_sensitive=True, diagnosis=dict(diagnosis, parent=self.base),
+                         **writer)
+        self.checklist(timing_sensitive=False, ok=False)
+        self.checklist(timing_sensitive=True, ok=False)
+        self.checklist(timing_sensitive=True, confirmed_diagnosis="another", ok=False)
+        self.checklist(timing_sensitive=True, confirmed_diagnosis="idea")
+        self.worker_call("start", ok=False, timing_sensitive=False, **writer)
+        self.worker_call("start", ok=False, diagnosis=diagnosis, **writer)
+        self.assertFalse((self.root / "sent").exists())
+        self.assertFalse(self.cli("leader", "progress", self.run)["pending_writes"])
+        self.worker_call("start", **writer)
+        prompt = (self.root / "sent").read_text()
+        self.assertIn(diagnosis["cause"], prompt)
+        for case in ("trace", "control"):
+            self.assertIn(diagnosis[case]["observed"], prompt)
+            self.assertIn(diagnosis[case]["artifact"], prompt)
+
+    def test_diagnosis_requires_distinct_observed_outcomes_and_a_cause(self):
+        d = self.diagnosis()
+        for invalid in (
+            dict(trace="inconclusive", control="not tested", cause="unknown"),
+            dict(d, cause=" Unknown. "), dict(d, cause="  "),
+            dict(d, trace=dict(d["trace"], outcome="inconclusive")),
+            dict(d, control=dict(d["control"], outcome="not tested")),
+            dict(d, control=dict(d["control"], observed="not tested")),
+            dict(d, control=dict(d["control"], artifact="")),
+            dict(d, control=dict(d["control"], artifact=d["trace"]["artifact"])),
+        ):
+            with self.subTest(invalid=invalid):
+                self.candidate(diagnosis=invalid, ok=False)
+        self.candidate()
+        self.checklist(timing_sensitive=True, confirmed_diagnosis="idea", ok=False)
+        self.checklist(timing_sensitive=False, diagnosis=d, ok=False)
+        self.checklist(timing_sensitive="false", ok=False)
+        self.checklist(ok=False)
+        self.checklist(timing_sensitive=False)
+
+    def test_manual_writer_requires_current_checklist_and_cannot_override_diagnosis(self):
+        self.candidate(diagnosis=self.diagnosis())
+        writer = dict(phase="implement", agent="writer", item="tap")
+        self.record("writer", "task", **writer, timing_sensitive=True, ok=False)
+        self.record("writer", "task", **writer, ok=False)
+        self.checklist(timing_sensitive=True, confirmed_diagnosis="idea")
+        self.record("extra", "checklist", item="tap", parent=self.base, cases={"extra": "more"},
+                    timing_sensitive=False, ok=False)
+        self.record("extra", "checklist", item="tap", parent=self.base, cases={"extra": "more"})
+        self.record("writer", "task", **writer, timing_sensitive=False, ok=False)
+        self.record("writer", "task", **dict(writer, item="different"), ok=False)
+        self.record("writer", "task", **writer)
+        self.record("updated", "opportunity", item="tap", mode="bugfix", area="scroll",
+                    revision=self.base, priority="normal", status="candidate", evidence="New findings",
+                    diagnosis=self.diagnosis())
+        self.record("retry", "task", **writer, ok=False)
+        self.worker_call("brief", phase="implement", mode="bugfix", item="tap", paths=["source"], ok=False)
+        self.cli("leader", "run-manifest", "record", self.run, "again", ok=False, data=dict(
+            kind="checklist", cycle="02", item="tap", parent=self.base, cases={"tap": "reader2"},
+            timing_sensitive=True, confirmed_diagnosis="idea",
+        ))
+
     def test_confirm_exit_before_release_and_never_resend(self):
         self.worker_call("start", helper_sha256="a" * 64, ok=False)
         self.worker_call("start")
@@ -228,7 +307,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
 
     def test_stale_investigation_and_concurrent_roles(self):
         self.record(
-            "idea",
+            "stale",
             "opportunity",
             item="idea",
             mode="bugfix",
@@ -242,15 +321,19 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
             "start", phase="investigate", item="idea", mode="bugfix", workspace="/workspace/" + BASE, ok=False
         )
         self.assertNotIn("case1-intent", self.cli("leader", "run-manifest", "show", self.run)["events"])
-        self.record("writer", "task", phase="implement", agent="a", vm="vm1", pane="p", paths=["src"])
+        self.candidate()
+        self.checklist(timing_sensitive=False)
+        self.record("writer", "task", phase="implement", item="tap", agent="a", vm="vm1", pane="p", paths=["src"])
         self.record("reader", "task", phase="verify", agent="b", vm="vm2", pane="v", ok=False)
 
     def test_lease_block_and_reconcile(self):
-        self.record("t", "task", phase="implement", agent="a", vm="vm1", pane="p", paths=["src"])
+        self.candidate()
+        self.checklist(timing_sensitive=False)
+        self.record("t", "task", phase="implement", item="tap", agent="a", vm="vm1", pane="p", paths=["src"])
         self.record(
-            "other", "task", phase="implement", agent="b", vm="vm1", pane="q", paths=["src/x"], ok=False
+            "other", "task", phase="implement", item="tap", agent="b", vm="vm1", pane="q", paths=["src/x"], ok=False
         )
-        self.record("another", "task", phase="implement", agent="b", vm="vm1", pane="q", paths=["src2"])
+        self.record("another", "task", phase="implement", item="tap", agent="b", vm="vm1", pane="q", paths=["src2"])
         facts = self.cli("leader", "reconcile", self.run, data={"workers": [], "head": BASE}, ok=False)
         self.assertIn("head", facts["differences"])
 

@@ -38,6 +38,27 @@ def claim(tasks, event):
             )
 
 
+def validate_diagnosis(diagnosis):
+    def observation(entry, field):
+        value = text_field(entry, field).strip().casefold().rstrip(".")
+        require(
+            value and value not in {"unknown", "inconclusive", "not tested", "unconfirmed", "n/a", "tbd"},
+            "Record the observed timing evidence or continue investigating",
+        )
+
+    require(isinstance(diagnosis, dict), "Supply the timing diagnosis")
+    observation(diagnosis, "cause")
+    for case, outcome in (("trace", "reproduced"), ("control", "passed")):
+        attempt = diagnosis[case]
+        require(isinstance(attempt, dict) and attempt.get("outcome") == outcome, f"Expected {case} {outcome}")
+        observation(attempt, "observed")
+        relative(text_field(attempt, "artifact"))
+    require(
+        diagnosis["trace"]["artifact"] != diagnosis["control"]["artifact"],
+        "Identify separate failing and passing observations",
+    )
+
+
 class Evidence:
     """A checklist is immutable. Extra cases are explicit additions."""
 
@@ -50,6 +71,7 @@ class Evidence:
     def checklist(self, state, event):
         cycle = event["cycle"]
         require(cycle not in state.verified, "Candidate already accepted")
+        require("diagnosis" not in event, "Reference the candidate's diagnosis instead of copying it")
         item = state.items[event["item"]]
         require(
             item["revision"] == event["parent"] == state.tip and item["status"] == "candidate",
@@ -61,9 +83,26 @@ class Evidence:
             label(case)
             label(task)
         version = state.versions[event["item"]]
-        plan = self.plans.setdefault(
-            cycle, dict(parent=state.tip, item=event["item"], cases={}, version=version)
-        )
+        if cycle not in self.plans:
+            timing = event.get("timing_sensitive")
+            require(isinstance(timing, bool), "Classify timing sensitivity on the initial checklist")
+            if timing:
+                require(
+                    "diagnosis" in item and event.get("confirmed_diagnosis") == version,
+                    "Confirm the current candidate's timing diagnosis before editing",
+                )
+            else:
+                require(
+                    "diagnosis" not in item and "confirmed_diagnosis" not in event,
+                    "Cannot discard a timing diagnosis",
+                )
+            self.plans[cycle] = dict(parent=state.tip, item=event["item"], cases={}, version=version)
+        else:
+            require(
+                not {"timing_sensitive", "confirmed_diagnosis"} & event.keys(),
+                "Extra cases cannot change the timing decision",
+            )
+        plan = self.plans[cycle]
         require(plan["version"] == version, "Replaced item needs a fresh checklist")
         require(
             plan["parent"] == state.tip
@@ -88,6 +127,21 @@ class Evidence:
                 label(name)
         plan.setdefault("requirements", {}).update(requirements)
         plan["cases"].update(cases)
+
+    def writer_diagnosis(self, state, assignment):
+        require(
+            not {"timing_sensitive", "diagnosis", "confirmed_diagnosis"} & assignment.keys(),
+            "The checklist owns the timing decision",
+        )
+        plan = self.plans.get(assignment["cycle"])
+        require(
+            plan
+            and plan["item"] == assignment.get("item")
+            and plan["parent"] == state.tip
+            and plan["version"] == state.versions[plan["item"]],
+            "A writer needs the current candidate's checklist",
+        )
+        return state.events[plan["version"]].get("diagnosis")
 
     def freeze(self, state, event):
         cycle = event["cycle"]

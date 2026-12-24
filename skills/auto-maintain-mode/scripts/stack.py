@@ -134,10 +134,17 @@ def inspect_stack(state, resume=None):
             )
         rollup = pr["statusCheckRollup"]
         require(isinstance(rollup, list), "Missing check rollup")
-        values = [c.get("conclusion") or c.get("state") or c.get("status") or "UNKNOWN" for c in rollup]
-        names = [c.get("name") or c.get("context") for c in rollup]
+        checks = [
+            dict(
+                name=c.get("name") or c.get("context"),
+                status=c.get("conclusion") or c.get("state") or c.get("status") or "UNKNOWN",
+                url=c.get("detailsUrl") or c.get("targetUrl"),
+            )
+            for c in rollup
+        ]
+        values = [c["status"] for c in checks]
         required = {
-            name: status([v for k, v in zip(names, values) if k == name])
+            name: status([c["status"] for c in checks if c["name"] == name])
             for name in run.get("required_checks", [])
         }
         absent = [k for k, v in required.items() if v == "missing"]
@@ -147,7 +154,6 @@ def inspect_stack(state, resume=None):
             summary = "unknown"
             required = dict.fromkeys(required, "unknown")
         elif summary == "failed":
-            errors.append("check needs attention")
             version = digest(
                 canonical([entry for entry, value in zip(rollup, values) if status([value]) == "failed"])
             )
@@ -161,7 +167,7 @@ def inspect_stack(state, resume=None):
             dict(
                 number=number,
                 state=pr["state"],
-                checks=values,
+                checks=checks,
                 required=required,
                 failure_token=failure_token,
                 mergeable=pr["mergeable"],

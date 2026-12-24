@@ -38,6 +38,16 @@ Use `operations.py` on the VM with `repo` set to the absolute checkout root and 
 5. `upstream` takes `repo`, `base`, `upstream` and `tip` with local Git objects. Inspect both changed-path sets, intersections, tree IDs and the non-publishing merge result. Run representative tests separately.
 6. `unlock` takes the confirmed `head`, `branch`, `tree`, `context`, `repo` and the non-null `release` object from [finish](run-tools.md#recovery-and-closeout). Recheck the latest journal key and live ownership first. Never remove a lock by name alone.
 
+## Timing diagnosis
+
+Before dispatching any writer, decide whether the defect depends on event order or timing. Examples include a gesture during deceleration, late completion after cancellation and intermittent failures. This applies across all modes.
+
+On the current parent, reproduce the failure and vary only the suspected ordering or timing to obtain a passing control. Trace both attempts through the relevant state transitions and guards. Identify the first incorrect decision and explain how it causes the observed outcome. Use [isolated diagnostic probes](worker-protocol.md#scope-experiments-explicitly) if needed. A symptom or a proposed patch alone is insufficient. If the evidence is inconclusive, keep the work read-only or defer it.
+
+Record both observations and the cause in the [candidate](run-tools.md#opportunities-and-coverage). Inspect the retained artifacts before confirming that candidate's event key on the [initial checklist](run-tools.md#independent-verification). If the parent or candidate changes, investigate again and use a fresh checklist. Assign the independent verifier both schedules on the frozen candidate.
+
+Use the same `cycle` and `item` on every writer task, including manually recorded tasks. The worker brief reads the confirmed diagnosis from the journal. Never supply timing fields on a task or override the decision when adding cases.
+
 ## Worker lifecycle
 
 Create a [private task](run-tools.md#vm-tasks) first. The leader selects the role, specialist, resources, allowed paths, time and evidence obligations. Read [assignment guidance](worker-protocol.md#compose-the-brief). Use `worker brief` to preview, then `worker start` with the same explicit assignment on the leader.

@@ -54,6 +54,8 @@ Use [leader.py plan](skills/auto-maintain-mode/references/run-tools.md#opportuni
 
 ## Operation and recovery
 
+For timing-dependent issues, [confirm the cause](skills/auto-maintain-mode/references/execution.md#timing-diagnosis) with a failing trace and a passing control before editing. GitHub CI runs alongside local work and publication. At wrap-up the leader reports the stack's CI results, including any checks still waiting for runners, and finishes without waiting.
+
 The [run tools](skills/auto-maintain-mode/references/run-tools.md) validate journal entries and check the PR stack. Before selecting another change, inspect reviews and prioritize regressions introduced by earlier PRs. The leader reports which changes depend on later repairs and whether the stack was tested with current upstream changes.
 
 On the VM, isolate each task's disposable work from its evidence. Use the [candidate script](skills/auto-maintain-mode/references/candidate-tree.md) for every change. Replay relevant earlier scenarios and check the destination's identity, content and resolved references for data transfers. Confirm private test servers have stopped before reclaiming work.

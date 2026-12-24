@@ -72,6 +72,19 @@ def brief(state, spec):
             else "No commits, external writes, uploads or publication.",
         ]
     )
+    if role == "implement":
+        diagnosis = state.evidence.writer_diagnosis(state, spec)
+        lines.append("Stop before editing if a timing dependency lacks a confirmed cause on this parent.")
+        if diagnosis:
+            for case, title in (("trace", "Failing event trace"), ("control", "Passing control")):
+                attempt = diagnosis[case]
+                lines.append(f"{title}: {attempt['observed']} ({attempt['artifact']})")
+            lines.append("Confirmed cause: " + diagnosis["cause"])
+    elif role == "investigate":
+        lines.append(
+            "For timing defects, trace the failing event order and a matched passing control on the parent. "
+            "Identify the first incorrect decision or report the cause as unresolved."
+        )
     if spec.get("app"):
         lines.extend(
             [

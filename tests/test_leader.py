@@ -61,7 +61,8 @@ class LeaderTest(unittest.TestCase):
 
     def test_steering_survives_progress_checks_and_is_consumed_once(self):
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
-        self.record("writer", "task", phase="implement", agent="writer")
+        self.record("plan", "checklist", item="query", parent=BASE, cases={"test": "v"}, timing_sensitive=False)
+        self.record("writer", "task", phase="implement", item="query", agent="writer")
         original = self.plan()
         for _ in range(2):
             self.record("request", "steer", prompt="Check cancellation.\nReplay late results.")
@@ -109,12 +110,13 @@ class LeaderTest(unittest.TestCase):
         self.record(
             "cases" + cycle,
             "checklist",
+            timing_sensitive=False,
             cycle=cycle,
             item=target,
             parent=parent,
             cases={"primary": "observer" + cycle, **(extra or {})},
         )
-        self.record("author" + cycle, "task", cycle=cycle, phase="implement", agent="writer")
+        self.record("author" + cycle, "task", cycle=cycle, phase="implement", item=target, agent="writer")
         self.record(
             "freeze" + cycle,
             "freeze",
@@ -298,7 +300,9 @@ class LeaderTest(unittest.TestCase):
 
     def test_verifier_cannot_be_any_of_the_writers(self):
         self.opportunity("idea", "query", "performance", "search", "normal", "candidate")
-        self.record("other-writer", "task", phase="implement", agent="reader")
+        self.record("cases01", "checklist", item="query", parent=BASE,
+                    cases={"primary": "observer01"}, timing_sensitive=False)
+        self.record("other-writer", "task", phase="implement", item="query", agent="reader")
         self.verify_item("query", success=False)
         self.assertEqual(self.plan()["modes"]["performance"], "investigated")
 
@@ -555,9 +559,9 @@ else:
         check(False)
         fixture["repos/a/b/pulls/7/comments"] = [[]]
         pr["statusCheckRollup"] = [{"conclusion":"FAILURE"}]
-        check(False)
+        self.assertEqual(check(True)["prs"][0]["check_status"], "failed")
         pr["statusCheckRollup"] = [{"status":"IN_PROGRESS"}]
-        self.assertEqual(check(True)["prs"][0]["checks"], ["IN_PROGRESS"])
+        self.assertEqual(check(True)["prs"][0]["checks"], [dict(name=None, status="IN_PROGRESS", url=None)])
         pr["headRefOid"] = BASE
         self.assertEqual(check(False)["prs"][0]["errors"][0]["field"], "PR head")
         pr["headRefOid"] = HEAD
@@ -886,6 +890,7 @@ else:
         self.record(
             "wrong",
             "checklist",
+            timing_sensitive=False,
             item="q",
             parent=BASE,
             cases={"screen": "observer01"},
@@ -895,12 +900,13 @@ else:
         self.record(
             "plan",
             "checklist",
+            timing_sensitive=False,
             item="q",
             parent=BASE,
             cases={"control": "observer01"},
             requirements=requirements,
         )
-        self.record("author01", "task", phase="implement", agent="writer")
+        self.record("author01", "task", phase="implement", item="q", agent="writer")
         self.record(
             "freeze",
             "freeze",
@@ -962,8 +968,8 @@ else:
 
     def test_writer_freeze_precedes_observer_and_matches_identity(self):
         self.opportunity("q", "q", "testing", "search", "normal", "candidate")
-        self.record("plan", "checklist", item="q", parent=BASE, cases={"primary": "observer01"})
-        self.record("author01", "task", phase="implement", agent="writer")
+        self.record("plan", "checklist", item="q", parent=BASE, cases={"primary": "observer01"}, timing_sensitive=False)
+        self.record("author01", "task", phase="implement", item="q", agent="writer")
         self.record("observer01", "task", phase="verify", agent="reader")
         outcome = dict(
             case="primary",
@@ -991,6 +997,18 @@ else:
         self.record("result", "result", **outcome)
         self.record("different", "result", **dict(outcome, build="other"), success=False)
         self.verify_item("q", assigned=True)
+
+    def test_manual_writer_cannot_reuse_a_diagnosis_after_parent_change(self):
+        diagnosis = dict(
+            trace=dict(outcome="reproduced", artifact="reader/late.log", observed="Stale result returned"),
+            control=dict(outcome="passed", artifact="reader/early.log", observed="List stayed empty"),
+            cause="Cancellation left the old generation valid",
+        )
+        self.opportunity("initial", "q", "bugfix", "search", "normal", "candidate", diagnosis=diagnosis)
+        self.record("plan", "checklist", item="q", parent=BASE, cases={"primary": "observer01"},
+                    timing_sensitive=True, confirmed_diagnosis="initial")
+        self.record("refresh", "refresh", base=HEAD, evidence="Upstream advanced")
+        self.record("writer", "task", phase="implement", item="q", agent="writer", success=False)
 
     def test_item_revision_replaces_unaccepted_checklist(self):
         self.opportunity("initial", "q", "testing", "search", "normal", "candidate")
@@ -1067,6 +1085,60 @@ else:
         permit = json.loads(self.call(*args, data=request))
         self.assertEqual(permit["upstream"], upstream["sha"])
 
+    def test_ci_is_reported_at_closeout_without_blocking_the_next_publication(self):
+        self.run = self.root / "ci"
+        self.call("run-manifest", "init", self.run, data=dict(
+            self.context, started_at="2020-01-01T00:00:00Z", deadline="2099-01-01T00:00:00Z",
+            required_checks=["build"],
+        ))
+        fixture, pr, links = self.stack_fixture()
+        fixture["repos/a/b/pulls/7"]["body_html"] = (
+            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+        )
+        self.record("approval", "authorization", actor="p", location="vm", repo_id=42,
+                    run_id="demo", actions=["commit"], committer="Approved User",
+                    destination="github.com/a/b", evidence="approved")
+        self.prepare_pr("02", HEAD)
+        request = dict(actor="p", location="vm", authorization="approval",
+                       action="commit", message="approved", repo="/vm/repo")
+        for check, status in [("QUEUED", "pending"), ("CANCELLED", "failed")]:
+            pr["statusCheckRollup"] = [{"name": "build", "status": check}]
+            (self.root / "fixture").write_text(json.dumps(fixture))
+            report = json.loads(self.call("check-stack", self.run, "--save", check, "--cycle", "02"))
+            self.assertEqual(report["blocking"], [])
+            facts = json.loads(self.call("finish", self.run))
+            saved = facts["stack"]["prs"][0]
+            self.assertEqual(saved["required"], {"build": status})
+            self.assertEqual(saved["checks"], [dict(name="build", status=check, url=None)])
+            self.assertEqual(saved["errors"], [])
+        args = ("permit", self.run, "02")
+        pr["mergeable"] = "CONFLICTING"
+        (self.root / "fixture").write_text(json.dumps(fixture))
+        self.call(*args, data=request, success=False)
+        pr["mergeable"] = "MERGEABLE"
+        (self.root / "fixture").write_text(json.dumps(fixture))
+        self.call(*args, data=request)
+
+    def test_finish_keeps_each_check_name_status_and_link_without_required_checks(self):
+        fixture, pr, links = self.stack_fixture()
+        fixture["repos/a/b/pulls/7"]["body_html"] = (
+            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+        )
+        pr["statusCheckRollup"] = [
+            dict(name="macOS", status="QUEUED", detailsUrl="https://example.invalid/1"),
+            dict(name="macOS", status="COMPLETED", conclusion="CANCELLED", detailsUrl="https://example.invalid/2"),
+            dict(context="Linux", state="SUCCESS", targetUrl="https://example.invalid/3"),
+        ]
+        (self.root / "fixture").write_text(json.dumps(fixture))
+        self.call("check-stack", self.run, "--save", "final", "--cycle", "01")
+        saved = json.loads(self.call("finish", self.run))["stack"]["prs"][0]
+        self.assertEqual(saved["required"], {})
+        self.assertEqual(saved["checks"], [
+            dict(name="macOS", status="QUEUED", url="https://example.invalid/1"),
+            dict(name="macOS", status="CANCELLED", url="https://example.invalid/2"),
+            dict(name="Linux", status="SUCCESS", url="https://example.invalid/3"),
+        ])
+
     def test_edited_ci_failure_has_a_new_repair_token(self):
         fixture, pr, links = self.stack_fixture()
         fixture["repos/a/b/pulls/7"]["body_html"] = (
@@ -1076,6 +1148,6 @@ else:
         def token(name):
             pr["statusCheckRollup"] = [{"name": name, "conclusion": "FAILURE"}]
             (self.root / "fixture").write_text(json.dumps(fixture))
-            return json.loads(self.call("check-stack", self.run, success=False))["prs"][0]["failure_token"]
+            return json.loads(self.call("check-stack", self.run))["prs"][0]["failure_token"]
 
         self.assertNotEqual(token("lint"), token("build"))

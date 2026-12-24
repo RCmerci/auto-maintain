@@ -142,8 +142,8 @@ else:
             revision=self.base,
             evidence="original",
         )
-        self.record("cases", "checklist", item="q", parent=self.base, cases={"screen": "verify"})
-        self.record("implement", "task", phase="implement", agent="implement")
+        self.record("cases", "checklist", timing_sensitive=False, item="q", parent=self.base, cases={"screen": "verify"})
+        self.record("implement", "task", phase="implement", item="q", agent="implement")
         self.record(
             "freeze",
             "freeze",

@@ -4,7 +4,7 @@ import re
 from collections import Counter, defaultdict
 
 from constraints import instant, label, oid, require, text_field
-from decisions import Evidence, authorization, claim
+from decisions import Evidence, authorization, claim, validate_diagnosis
 
 
 def context(data):
@@ -233,6 +233,7 @@ class RunState:
             authorization(self.run, self.grants, key, event)
         elif kind == "task":
             if event["phase"] == "implement":
+                self.evidence.writer_diagnosis(self, event)
                 require(cycle not in self.evidence.frozen, "Use a new cycle after freeze")
             if event["phase"] in ("implement", "verify"):
                 text_field(event, "agent")
@@ -490,6 +491,9 @@ class RunState:
                 "Use a new item for a different mode or area",
             )
         priority, status = event["priority"], event["status"]
+        if "diagnosis" in event:
+            require(status == "candidate", "Attach the diagnosis to a candidate")
+            validate_diagnosis(event["diagnosis"])
         require(priority in PRIORITIES, "Invalid opportunity priority")
         require(
             status in ("planned", "candidate", "no_change", "improved", "blocked", "deferred"),

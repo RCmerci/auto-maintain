@@ -46,7 +46,14 @@ class DocumentedFlow(Sandbox):
         save("vm-grant", examples("publication.md")[0])
         save("case", next(e for e in events if e["kind"] == "opportunity" and e["status"] == "candidate"))
         save("checks", next(e for e in events if e["kind"] == "checklist"))
-        save("02-writer", dict(kind="task", cycle="02", phase="implement", agent="writer"))
+        assignments = examples("execution.md")
+        reader = next(e for e in assignments if e.get("phase") == "investigate")
+        timing = next(e for e in events if "diagnosis" in e)
+        writer = dict(reader, phase="implement", task="02-writer", cycle="02",
+                      paths=["src/search"], capture="none", scope="Fix the request generation guard")
+        prompt = self.cli("leader", "worker", journal, "brief", data=writer)["brief"]
+        self.assertIn(timing["diagnosis"]["cause"], prompt)
+        save("02-writer", dict(kind="task", cycle="02", phase="implement", item="cancel-search", agent="writer"))
         save("02-frozen", next(e for e in events if e["kind"] == "freeze"))
         save("02-reader", dict(kind="task", cycle="02", phase="verify", agent="reader"))
         result = next(e for e in events if e["kind"] == "result")
@@ -68,6 +75,4 @@ class DocumentedFlow(Sandbox):
             "02-accepted", next(e for e in events if e["kind"] == "opportunity" and e["status"] == "improved")
         )
         self.assertEqual(self.cli("leader", "plan", journal)["unpublished"], ["cancel-search"])
-        self.assertTrue(
-            self.cli("leader", "worker", journal, "brief", data=examples("execution.md")[0])["brief"]
-        )
+        self.assertTrue(self.cli("leader", "worker", journal, "brief", data=reader)["brief"])

@@ -93,14 +93,9 @@ def permit(state, cycle, spec, inspect_stack, record):
         )
         upstream = stack["upstream"]
         for pr in stack["prs"]:
-            repair = (
-                pr["failure_token"]
-                and state.review_holds.get(pr["failure_token"]) == proof["item"]
-                and pr["errors"] == ["check needs attention"]
-            )
             require(
-                not pr["unseen"] and (not pr["errors"] or repair),
-                "Inspect the live stack and link any CI repair first",
+                not pr["unseen"] and not pr["errors"],
+                "Reconcile the live stack and triage new reviews first",
             )
     if action != "commit":
         oid(spec["head"])

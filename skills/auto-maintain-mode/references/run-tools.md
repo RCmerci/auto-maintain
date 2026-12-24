@@ -116,10 +116,19 @@ Use a new event key for every change in disposition and the same `item` for the 
 {"kind":"opportunity","cycle":"01","item":"cancel-search","mode":"state-machine","area":"search","priority":"explore","status":"planned","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"Search completion and cancellation share the active request. Check late completion."}
 ```
 
-After investigation record a new event with the observed disposition:
+After investigation record a new event with the observed disposition. For a timing defect, include a `diagnosis` with the first incorrect decision, a reproduced failure and a passing control on this revision. Cite distinct, normalized artifact paths relative to the retained evidence root. Use the event key `case` for this example.
 
 ```json
-{"kind":"opportunity","cycle":"01","item":"cancel-search","mode":"state-machine","area":"search","priority":"normal","status":"candidate","impact":"high","confidence":"high","cost":"medium","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"Late completion restored the canceled result in the public API replay. See 01-search/evidence/trace."}
+{
+  "kind":"opportunity","cycle":"01","item":"cancel-search","mode":"state-machine","area":"search",
+  "priority":"normal","status":"candidate","impact":"high","confidence":"high","cost":"medium",
+  "revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"01-reader/evidence/report.md",
+  "diagnosis":{
+    "trace":{"outcome":"reproduced","artifact":"01-reader/evidence/late.log","observed":"Completion after cancellation restored stale rows."},
+    "control":{"outcome":"passed","artifact":"01-reader/evidence/early.log","observed":"Completion before cancellation left the same fixture empty after cancel."},
+    "cause":"Cancellation leaves the request generation valid, so the completion guard accepts the canceled request."
+  }
+}
 ```
 
 | Status | Use | Coverage earned |
@@ -139,10 +148,10 @@ Run `"$leader" plan "$run"` after [stack inspection](#stack-inspection) and befo
 
 ## Independent verification
 
-Before implementation register the decision as a `checklist`. Map each required case to a verifier task key. Include `requirements` for the case-specific platform, fixture and artifact names. New keys can add cases before acceptance. Existing assignments are immutable.
+Before implementation register the decision as a `checklist`. On the first checklist set `timing_sensitive` to a boolean. For timing defects, review the [diagnosis](execution.md#timing-diagnosis) and set `confirmed_diagnosis` to the exact current candidate event key. For other work use `false` and omit the diagnosis and confirmation. Map each required case to a verifier task key. Include `requirements` for the case-specific platform, fixture and artifact names. Later checklists may add cases only. Omit both timing fields on additions.
 
 ```json
-{"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cases":{"cancel":"02-reader"},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
+{"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","timing_sensitive":true,"confirmed_diagnosis":"case","cases":{"cancel":"02-reader"},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
 ```
 
 The worker commands register each `implement` and `verify` task. After stopping writers, record the integration owner's separate `freeze` with the frozen index and [audited paths, modes and diff digest](execution.md#checkout). The current opportunity version and tree stay fixed for this checklist.
@@ -204,7 +213,9 @@ For user-perceptible changes the leader reads the GitHub-rendered PR body. Inclu
 
 Run `"$leader" check-stack "$run"` before selecting work, after recording a publication and at wrap-up. It uses read-only `gh` calls against the explicit host and repository. Compare the original target's live SHA with the tested base, review each parent and tree, and inspect the reported checks and review URLs. An empty check list or pending check is inconclusive. Target movement under an open stack requires the [upstream assessment](../SKILL.md#github-pr-stack). This inspection does not apply patches, grant approval or change GitHub.
 
-For each named required check inspect `required` at the observed head. A failed rollup has a versioned `failure_token`. Link it explicitly to a repair item with `triage` if the failure requires that repair. Other errors still block publication.
+Each PR's `checks` list retains one entry per GitHub check run or status context, including repeated names. Read `name`, `status` and `url` together. The status uses the conclusion when available. Missing names and links are null.
+
+GitHub check results are observations. They do not enter `errors` or `blocking`. Continue dispatch and publication while CI runs, even if a job failed or was canceled. Do not poll for completion, request a retry to unblock work or mark a review as blocking solely on a CI status. A versioned `failure_token` can link a confirmed product regression to a repair. Keep all local verification, review and stack integrity requirements.
 
 An upstream move with an active stack requires a new [comparison](execution.md#checkout). The agent assesses affected contracts and test results. To continue, record `kind` as `upstream`, plus `cycle`, exact `base`, `tip`, `upstream`, `merged_tree`, `conflict` set to false, `decision` set to `continue` and the supporting `evidence`. A `hold` decision keeps publication paused. The comparison applies only to that revision tuple.
 
@@ -277,4 +288,5 @@ Read the saved entry by key under `events`. Record the final reflection before t
 
 - Progress is local and read-only. It includes lifecycle times, holds and affected PRs, current proof keys, historical coverage, open obligations, unpublished stages, next inspection targets and the last saved stack observation. A later journal event marks the snapshot stale. Always check the timestamp.
 - Supply live `run_id`, `repo_id`, `head`, `upstream`, `lock_owner`, `last_event`, `dirty`, the active branch-to-SHA map `refs` and a `workers` list of objects with `vm`, `agent` and `pane`. Reconcile differences and uncertain writes against the actual checkout, transcript and service readbacks. Verify VM tools separately.
-- Finish reports facts only. Check the saved branch order, CI, comparison links, pending requests, gaps and any missing or stale observations. An outstanding worker, open discovery interval or uncertain operation prevents a release record. Inspect the final checkout and [unlock](execution.md#checkout) only when reconciled. The leader reports the stop reason and remaining risks.
+- Review the final saved `stack.prs` once. For each observed head, compare `check_status`, raw `checks`, `required` and `missing_checks`. Inspect failure details as needed. Report confirmed failures separately from checks still pending, missing, canceled or otherwise inconclusive. Attribute a delay to runner capacity only with supporting evidence such as a job annotation. Give the affected PR, check and remaining risk. Finish without waiting or retrying. A successful `finish` exit says nothing about CI success.
+- Check the saved branch order, comparison links, pending requests, gaps and any missing or stale observations. An outstanding worker, open discovery interval or uncertain operation prevents a release record. Inspect the final checkout and [unlock](execution.md#checkout) only when reconciled. The leader reports the stop reason and remaining risks.
