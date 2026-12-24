@@ -429,6 +429,15 @@ class LeaderTest(unittest.TestCase):
         self.assertEqual(self.plan()["budget"]["remaining_seconds"], 0)
         self.assertEqual(self.plan()["budget"]["used_seconds"], 840)
 
+    def test_late_close_records_exit_without_extending_discovery_budget(self):
+        self.record("late", "discovery_start", mode="docs", at="2026-01-01T11:59:00Z")
+        self.record("end", "discovery_end", start="late", at="2026-01-01T12:03:00Z")
+        budget = self.plan()["budget"]
+        self.assertEqual(budget["active"], [])
+        self.assertEqual(budget["used_seconds"], 60)
+        self.assertEqual(budget["last_end"], "2026-01-01T12:03:00+00:00")
+        self.record("expired", "discovery_start", mode="docs", at="2026-01-01T12:03:00Z", success=False)
+
     def test_plan_reports_ratings_and_reclassification_without_ranking(self):
         self.opportunity("early", "cache", "performance", "startup", "normal", "candidate")
         self.opportunity("late", "tap", "bugfix", "editor", "critical", "candidate", impact="high")
@@ -948,6 +957,11 @@ else:
             success=False,
         )
         self.record("bound", "result", **result, platform="web", fixture="clean", artifacts={"log": "path"})
+
+        cli = dict(APP_CHECK, platform="cli", reason="Command output")
+        self.verify_item("q", assigned=True, user_perceptible=True, app_checks=[cli], success=False)
+        self.verify_item("q", assigned=True, app_checks=[cli], success=False)
+        self.verify_item("q", assigned=True, app_checks=[APP_CHECK, cli])
 
     def test_progress_shows_publication_gaps_without_deciding_to_retry(self):
         self.prepare_pr("01", BASE)

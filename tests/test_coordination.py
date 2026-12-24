@@ -429,7 +429,9 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.checklist(timing_sensitive=False)
         self.record("reader", "task", phase="investigate", agent="reader", vm="vm2", pane="p",
                     leases=["fixture"])
-        writer = dict(phase="implement", item="tap", mode="state-machine", paths=["source"])
+        writer_id = dict(checkout="/vm/checkout", device=1, inode=32)
+        writer = dict(phase="implement", item="tap", mode="state-machine", paths=["source"],
+                      checkout_identity=writer_id)
         self.worker_call("start", **writer, leases=["fixture"], ok=False)
         self.worker_call("start", **writer)
         peer = dict(kind="task", cycle="02", phase="investigate", agent="peer", pane="p2")
@@ -437,7 +439,13 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
                          dict(vm="vm1", repo="/vm/checkout/sub"), dict(vm="vm1", repo="/vm")):
             self.cli("leader", "run-manifest", "record", self.run, "peer", data=dict(peer, **conflict), ok=False)
         self.cli("leader", "run-manifest", "record", self.run, "peer",
-                 data=dict(peer, vm="vm1", repo="/vm/snapshot"))
+                 data=dict(peer, vm="vm1", repo="/vm/snapshot"), ok=False)
+        for alias in ("//vm/checkout", "/vm/alias"):
+            self.cli("leader", "run-manifest", "record", self.run, "peer",
+                     data=dict(peer, vm="vm1", repo=alias, checkout_identity=dict(writer_id, checkout=alias)), ok=False)
+        self.cli("leader", "run-manifest", "record", self.run, "peer",
+                 data=dict(peer, vm="vm1", repo="/vm/snapshot",
+                           checkout_identity=dict(checkout="/vm/snapshot", device=1, inode=33)))
 
     def test_stale_investigation_and_concurrent_roles(self):
         self.record(

@@ -50,6 +50,8 @@ Use the same `cycle` and `item` on every writer task, including manually recorde
 
 ## Worker lifecycle
 
+For concurrent investigation and implementation on one VM, inspect both disjoint checkouts with `operations.py inspect` before dispatch. Pass each returned `checkout_identity` unchanged in its assignment alongside the canonical `repo` path. The leader checks the path, device and inode. Keep the checkout stable until its workers exit.
+
 Create a [private task](run-tools.md#vm-tasks) first. Select the specialist for the assigned question. A verifier can use a different mode from the writer. Choose resources, allowed paths, evidence and a task deadline within the user’s time limit. Treat the wrap-up estimate as guidance. Read [assignment guidance](worker-protocol.md#compose-the-brief). Use `worker brief` to preview, then `worker start` with the same explicit assignment on the leader.
 
 ```json

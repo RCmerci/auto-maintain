@@ -65,8 +65,8 @@ class Discovery:
 
     def record(self, key, event):
         at = instant(event["at"])
-        require(self.start <= at <= self.deadline, "Discovery outside the run window")
         if event["kind"] == "discovery_start":
+            require(self.start <= at < self.deadline, "Discovery outside the run window")
             require(event["mode"] in MODES, "Unknown discovery mode")
             self.starts[key] = (event["cycle"], event["mode"], at)
         else:
@@ -79,7 +79,7 @@ class Discovery:
         limit = (self.deadline - self.start).total_seconds() / 5
         intervals = defaultdict(list)
         for key, (_, mode, start) in self.starts.items():
-            end = self.ends.get(key, min(now, self.deadline))
+            end = min(self.ends.get(key, now), self.deadline)
             intervals[mode].append((start, max(start, end)))
         used = elapsed(pair for group in intervals.values() for pair in group)
         return dict(

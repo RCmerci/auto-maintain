@@ -198,6 +198,7 @@ def start(state, spec, record, root):
             "agent",
             "workspace",
             "repo",
+            "checkout_identity",
             "directory",
             "deadline",
             "leases",

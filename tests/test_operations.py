@@ -125,7 +125,9 @@ else:
         self.assertEqual((resolved["repo_id"], resolved["base"]), (78, BASE))
         self.assertEqual(self.ops("target")["repo"], "owner/repo")
         self.ops("target", url="garbage", ok=False)
-        self.ops("inspect", context=self.ctx)
+        identity = self.ops("inspect", context=self.ctx)["checkout_identity"]
+        self.assertEqual(identity["checkout"], str(self.repo))
+        self.assertEqual((identity["device"], identity["inode"]), (self.repo.stat().st_dev, self.repo.stat().st_ino))
         self.git("remote", "set-url", "--add", "--push", "origin", ORIGIN)
         self.git("remote", "set-url", "--add", "--push", "origin", "git@github.com:wrong/repo.git")
         self.ops("inspect", context=self.ctx, ok=False)

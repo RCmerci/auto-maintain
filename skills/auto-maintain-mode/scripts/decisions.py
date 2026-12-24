@@ -6,6 +6,18 @@ from pathlib import PurePosixPath
 from constraints import label, oid, relative, require, ssh_source, text_field
 
 
+def checkout_key(task):
+    identity = task.get("checkout_identity")
+    require(
+        isinstance(identity, dict)
+        and identity.get("checkout") == task.get("repo")
+        and type(identity.get("device")) is int
+        and type(identity.get("inode")) is int,
+        "Inspect both VM checkouts before overlapping readers and writers",
+    )
+    return identity["device"], identity["inode"]
+
+
 def claim(tasks, event):
     require(
         isinstance(event.get("paths", []), list) and isinstance(event.get("leases", []), list),
@@ -27,7 +39,8 @@ def claim(tasks, event):
             elif "implement" in phases and event.get("vm") == other.get("vm"):
                 left, right = (PurePosixPath(t.get("repo", "")) for t in (event, other))
                 require(
-                    all(p.is_absolute() and ".." not in p.parts for p in (left, right))
+                    all(p.root == "/" and ".." not in p.parts for p in (left, right))
+                    and checkout_key(event) != checkout_key(other)
                     and left != right and left not in right.parents and right not in left.parents,
                     "Use separate checkouts for concurrent investigation and implementation",
                 )
@@ -46,7 +59,7 @@ def claim(tasks, event):
 
 
 class Evidence:
-    """A checklist is immutable. Extra cases are explicit additions."""
+    """Bind checks to the candidate version used at dispatch."""
 
     def __init__(self):
         self.plans = {}

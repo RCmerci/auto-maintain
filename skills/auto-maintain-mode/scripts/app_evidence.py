@@ -66,7 +66,14 @@ def check_app_evidence(state, event, repo, vm):
         text_field(proof, "impact_reason")
         require("comparison" not in proof, "Resolve conflicting user impact and comparison")
 
+    cycle = proof["cycle"]
+    observed = {
+        state.events[state.evidence.results[cycle, case]].get("platform")
+        for case in state.evidence.plans[cycle]["cases"]
+    }
+    gui = observed.intersection(GUI_PLATFORMS)
     if "prose_only" in proof:
+        require(not gui, "Include the observed GUI operations in the proof")
         require(
             "app_checks" not in proof and isinstance(proof["prose_only"], list) and proof["prose_only"],
             "Supply only the reviewed prose paths",
@@ -88,7 +95,9 @@ def check_app_evidence(state, event, repo, vm):
                 text_field(check, "reason")
             for field in ("steps", "expected", "observed", "evidence"):
                 text_field(check, field)
-        if proof["user_perceptible"] and any(c["platform"] in GUI_PLATFORMS for c in checks):
+        platforms = {check["platform"] for check in checks}
+        require(gui <= platforms, "Include each verified GUI platform in the proof")
+        if proof["user_perceptible"] and platforms.intersection(GUI_PLATFORMS):
             require("comparison" in proof, "Supply paired media for visible app changes")
 
     if "comparison" in proof:

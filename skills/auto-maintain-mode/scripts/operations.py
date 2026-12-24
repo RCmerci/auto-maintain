@@ -265,6 +265,7 @@ def inspect(repo, ctx):
     )
     remotes(repo, ctx)
     return dict(
+        checkout_identity=checkout_identity(repo),
         head=ref(repo, "rev-parse", "HEAD"),
         branch=ref(repo, "branch", "--show-current"),
         index=ref(repo, "write-tree"),
@@ -272,14 +273,13 @@ def inspect(repo, ctx):
     )
 
 
+def checkout_identity(repo):
+    info = repo.stat()
+    return dict(checkout=str(repo), inode=info.st_ino, device=info.st_dev)
+
+
 def lock_owner(repo, ctx):
-    return dict(
-        run_id=label(ctx["run_id"]),
-        repo_id=ctx["repo_id"],
-        checkout=str(repo),
-        inode=repo.stat().st_ino,
-        device=repo.stat().st_dev,
-    )
+    return dict(run_id=label(ctx["run_id"]), repo_id=ctx["repo_id"], **checkout_identity(repo))
 
 
 def require_lock(repo, ctx):

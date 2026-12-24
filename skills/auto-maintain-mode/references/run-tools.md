@@ -106,7 +106,7 @@ The worker commands record an interval for each investigator automatically. Neve
 {"kind":"discovery_end","cycle":"01","start":"01-reader-clock","at":"2027-01-01T13:19:00Z"}
 ```
 
-Use `plan.budget` for planning. The suggested `allocated_seconds` is one fifth of the original run. It does not limit dispatch. `used_seconds` counts overlapping intervals once. `mode_seconds` merges overlaps within each mode, so its sum can exceed elapsed discovery time. Open entries accrue through the current time up to the deadline. On recovery, reconcile `active` keys with the worker inventory and transcripts before resuming. Use `last_end`, `remaining_seconds` and `overrun_seconds` to plan the next investigation. Allow time to verify and clean up.
+Use `plan.budget` for planning. The suggested `allocated_seconds` is one fifth of the original run. It does not limit dispatch. `used_seconds` counts overlapping intervals once. `mode_seconds` merges overlaps within each mode, so its sum can exceed elapsed discovery time. Count time up to the deadline. Record actual exits even if cleanup finishes later. On recovery, reconcile `active` keys with the worker inventory and transcripts before resuming. Use `last_end`, `remaining_seconds` and `overrun_seconds` to plan the next investigation. Allow time to verify and clean up.
 
 ## Opportunities and coverage
 
@@ -159,7 +159,7 @@ The worker commands register each `implement` and `verify` task. After stopping 
 {"kind":"freeze","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":"cccccccccccccccccccccccccccccccccccccccc","implementer":"02-writer","evidence":"02-writer/evidence/freeze","index":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","paths":["src/search"],"modes":{"src/search":"100644"},"digest":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
 ```
 
-Match the observed parent, tree and build from each independent report to its case. Record all results including `fail` and `inconclusive`.
+Match the observed parent, tree and build from each independent report to its case. For GUI cases use the same platform key in the checklist, result and final operation check. Put version and device details in the fixture or evidence. Record all results including `fail` and `inconclusive`.
 
 ```json
 {"kind":"result","cycle":"02","case":"cancel","task":"02-reader","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":"cccccccccccccccccccccccccccccccccccccccc","build":"desktop-02","platform":"desktop","fixture":"clean-search","artifacts":{"recording":"02-reader/evidence/cancel.mov"},"verdict":"pass","evidence":"02-reader/evidence/replay"}
