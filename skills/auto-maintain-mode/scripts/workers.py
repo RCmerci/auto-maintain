@@ -88,6 +88,14 @@ def brief(state, spec):
             "For timing defects, trace the failing event order and a matched passing control on the parent. "
             "Identify the first incorrect decision or report the cause as unresolved."
         )
+    if role in ("implement", "verify"):
+        plan = state.evidence.plans[spec["cycle"]]
+        for case, task in plan["cases"].items():
+            if role == "implement" or task == spec["task"]:
+                detail = plan["checks"].get(case)
+                lines.append(f"Case {case}" + (f": {detail}" if detail else ""))
+        if role == "implement":
+            lines.append("Self-check relevant cases within scope. Report results or gaps by case before handoff.")
     if spec.get("app"):
         lines.extend(
             [

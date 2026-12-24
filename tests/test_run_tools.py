@@ -17,6 +17,8 @@ class RunTools(Sandbox):
         self.assertEqual(helpers.stat().st_mode & 0o077, 0)
         (helpers / "measure.py").write_text("raise SystemExit(1)")
         self.record("note", "note", title="Worked", lines=["Replay is available"])
+        (helpers / "redirect").symlink_to(helpers / "measure.py")
+        self.assertEqual(self.cli("leader", "progress", self.run)["helpers"], ["measure.py"])
         self.assertEqual(self.cli("leader", "finish", self.run)["helpers"], ["measure.py"])
         self.assertFalse((self.repo / "tmp").exists())
 

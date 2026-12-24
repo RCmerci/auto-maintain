@@ -53,9 +53,9 @@ Every event needs a string `cycle` and a `kind`. Store only references to privat
 
 ## Temporary helpers
 
-Initialization creates `$run/tmp/helpers/` with private permissions. Prefer the bundled commands. For remaining repeated work, put the reusable program here before repeating the procedure. Pass changing inputs as literal arguments or JSON and read existing facts from the run. For example, invoke a run-specific report with `python3 "$run/tmp/helpers/summarize.py" --cycle 04`. Keep VM scratch scripts in the assigned task's private work directory. Preserve required replay inputs separately in evidence.
+Initialization creates `$run/tmp/helpers/` with private permissions. Prefer the bundled commands. Group related read-only steps in one call, such as fetching a report and listing its artifacts. Keep decisions about acceptance, release and publication separate. When a procedure recurs with different paths, tasks or cycles, save the common steps here, including logic held in session functions. Leave one-off queries inline. Pass changing inputs as literal arguments or JSON and read existing facts from the run. For example, invoke a run-specific report with `python3 "$run/tmp/helpers/summarize.py" --cycle 04`. Keep VM scratch scripts in the assigned task's private work directory. Preserve required replay inputs separately in evidence.
 
-Keep helpers out of the target checkout, shared directories and pinned tools. Never execute reports or use a helper to bypass a permit, journal constraint or review. Inspect source before reuse after interruption. The leader reviews the filenames in `finish.helpers` for possible future reuse. Nothing is automatically executed, installed or carried into the next run.
+Keep helpers out of the target checkout, shared directories and pinned tools. Never execute reports or use a helper to bypass a permit, journal constraint or review. Inspect source before reuse after interruption. Both `progress` and `finish` list helper filenames in `helpers`. Nothing is automatically executed, installed or carried into the next run.
 
 ## Recording observations
 
@@ -148,10 +148,10 @@ Run `"$leader" plan "$run"` after [stack inspection](#stack-inspection) and befo
 
 ## Independent verification
 
-Before implementation register the decision as a `checklist`. On the first checklist set `timing_sensitive` to a boolean. For timing defects, review the [diagnosis](execution.md#timing-diagnosis) and set `confirmed_diagnosis` to the exact current candidate event key. For other work use `false` and omit the diagnosis and confirmation. Map each required case to a verifier task key. Include `requirements` for the case-specific platform, fixture and artifact names. Later checklists may add cases only. Omit both timing fields on additions.
+Before implementation register the decision as a `checklist`. On the first checklist set `timing_sensitive` to a boolean. For timing defects, review the [diagnosis](execution.md#timing-diagnosis) and set `confirmed_diagnosis` to the exact current candidate event key. For other work use `false` and omit the diagnosis and confirmation. Map each required case to a verifier task key. Use `checks` to carry a finding's trigger, expected outcome and verification method into the briefs. Omit details already clear from the assignment. Writers see the full case list. Verifiers see their own cases. For cases added after dispatch, tell affected workers what changed. Include `requirements` for the case-specific platform, fixture and artifact names. Later checklists may add cases only. Omit both timing fields on additions.
 
 ```json
-{"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","timing_sensitive":true,"confirmed_diagnosis":"case","cases":{"cancel":"02-reader"},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
+{"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","timing_sensitive":true,"confirmed_diagnosis":"case","cases":{"cancel":"02-reader"},"checks":{"cancel":"Cancel a search before its reply arrives. Replay both orders and check that stale results stay hidden."},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
 ```
 
 The worker commands register each `implement` and `verify` task. After stopping writers, record the integration owner's separate `freeze` with the frozen index and [audited paths, modes and diff digest](execution.md#checkout). The current opportunity version and tree stay fixed for this checklist.

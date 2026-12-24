@@ -205,7 +205,7 @@ def main():
         elif args.command in ("progress", "finish", "reconcile"):
             facts = progress(state)
             facts["tools_match"] = tools_match
-            if args.command == "finish":
+            if args.command in ("progress", "finish"):
                 folder = root / "tmp/helpers"
                 require(folder.resolve() == root.resolve() / "tmp/helpers", "Redirected helpers directory")
                 facts["helpers"] = sorted(

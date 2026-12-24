@@ -250,6 +250,22 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.assertEqual(self.cli(*release, data=receipt), receipt)
         self.assertFalse(self.cli("leader", "finish", self.run)["pending_writes"])
 
+    def test_case_checks_reach_writers_and_only_the_assigned_verifier(self):
+        self.candidate()
+        checks = {"tap": "Tap during saving and confirm a single insertion."}
+        for invalid in ({"missing": "Check insertion"}, {"tap": " "}, ["tap"]):
+            self.checklist(timing_sensitive=False, checks=invalid, ok=False)
+        self.checklist(timing_sensitive=False, checks=checks)
+        other = "Reopen and confirm the draft is empty."
+        self.record("more", "checklist", item="tap", parent=self.base,
+                    cases={"reopen": "second"}, checks={"reopen": other})
+        writer = self.worker_call("brief", phase="implement", mode="bugfix", item="tap", paths=["src"])["brief"]
+        self.assertIn(checks["tap"], writer)
+        self.assertIn(other, writer)
+        reader = self.worker_call("brief", phase="verify", task="reader", mode="bugfix", item="tap")["brief"]
+        self.assertIn(checks["tap"], reader)
+        self.assertNotIn(other, reader)
+
     def test_specialist_brief_limits_evidence_and_mode(self):
         self.candidate()
         self.checklist(timing_sensitive=False)

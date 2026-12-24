@@ -110,6 +110,14 @@ class Evidence:
             and not plan["cases"].keys() & cases.keys(),
             "Cannot replace an assigned case",
         )
+        checks = event.get("checks", {})
+        require(
+            isinstance(checks, dict) and checks.keys() <= cases.keys(),
+            "Checks must name newly assigned cases",
+        )
+        for case in checks:
+            text_field(checks, case)
+        plan.setdefault("checks", {}).update(checks)
         requirements = event.get("requirements", {})
         require(
             isinstance(requirements, dict) and requirements.keys() <= cases.keys(),
