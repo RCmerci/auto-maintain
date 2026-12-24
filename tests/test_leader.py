@@ -901,9 +901,25 @@ else:
         self.assertEqual(facts["release"]["head"], HEAD)
         self.assertEqual((self.run / "run.json").read_bytes(), saved)
 
+    def test_optional_result_platform_uses_the_same_keys_as_the_proof(self):
+        self.opportunity("q", "q", "testing", "search", "normal", "candidate")
+        self.assign("q")
+        result = dict(case="primary", task="observer01", parent=BASE, tree=TREE,
+                      build="app-1", evidence="check", verdict="pass")
+        self.record("wrong", "result", **result, platform="desktop ", success=False)
+        self.record("desktop", "result", **result, platform="desktop")
+        self.record("extra-log", "result", **result)
+        self.verify_item("q", assigned=True, success=False)
+        self.verify_item("q", assigned=True, app_checks=[dict(APP_CHECK, platform="desktop")])
+
     def test_invalid_checklist_inputs_and_obligations(self):
         self.opportunity("q", "q", "testing", "search", "normal", "candidate")
         requirements = {"control": dict(platform="web", fixture="clean", artifacts=["log"])}
+        for platform in ("desktop ", "Desktop", "unknown"):
+            self.record("bad-platform", "checklist", item="q", parent=BASE, timing_sensitive=False,
+                        cases={"control": "observer01"},
+                        requirements={"control": dict(requirements["control"], platform=platform)},
+                        success=False)
         self.record(
             "wrong",
             "checklist",

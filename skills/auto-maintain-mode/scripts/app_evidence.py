@@ -7,10 +7,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from constraints import require, text_field
-
-GUI_PLATFORMS = ("web", "desktop", "simulator", "device")
-NON_GUI_PLATFORMS = ("cli", "api", "service", "library", "build", "test")
+from constraints import GUI_PLATFORMS, NON_GUI_PLATFORMS, platform_key, require, text_field
 
 
 def verify_prose_diff(proof, repo, vm):
@@ -68,8 +65,9 @@ def check_app_evidence(state, event, repo, vm):
 
     cycle = proof["cycle"]
     observed = {
-        state.events[state.evidence.results[cycle, case]].get("platform")
-        for case in state.evidence.plans[cycle]["cases"]
+        result.get("platform")
+        for result in state.events.values()
+        if result["kind"] == "result" and result["cycle"] == cycle and result["verdict"] == "pass"
     }
     gui = observed.intersection(GUI_PLATFORMS)
     if "prose_only" in proof:
@@ -88,8 +86,7 @@ def check_app_evidence(state, event, repo, vm):
                 isinstance(check, dict) and check.get("verdict") == "pass",
                 "Every affected operation must pass",
             )
-            platform = check.get("platform")
-            require(platform in GUI_PLATFORMS + NON_GUI_PLATFORMS, "Identify the affected entry point")
+            platform = platform_key(check)
             require(check.get("data") in ("real", "sanitized", "synthetic"), "Identify test data")
             if platform in NON_GUI_PLATFORMS or check["data"] == "synthetic":
                 text_field(check, "reason")

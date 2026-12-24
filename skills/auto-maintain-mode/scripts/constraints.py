@@ -9,6 +9,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+GUI_PLATFORMS = ("web", "desktop", "simulator", "device")
+NON_GUI_PLATFORMS = ("cli", "api", "service", "library", "build", "test")
+
+
+def platform_key(record):
+    value = record.get("platform")
+    require(value in GUI_PLATFORMS + NON_GUI_PLATFORMS, "Identify the affected entry point")
+    return value
+
+
 def require(condition, message):
     if not condition:
         raise SystemExit(message)

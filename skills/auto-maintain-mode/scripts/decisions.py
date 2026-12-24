@@ -3,7 +3,7 @@
 import re
 from pathlib import PurePosixPath
 
-from constraints import label, oid, relative, require, ssh_source, text_field
+from constraints import label, oid, platform_key, relative, require, ssh_source, text_field
 
 
 def checkout_key(task):
@@ -133,7 +133,7 @@ class Evidence:
             "Requirements must name newly assigned cases",
         )
         for rule in requirements.values():
-            text_field(rule, "platform")
+            platform_key(rule)
             text_field(rule, "fixture")
             artifacts = rule["artifacts"]
             require(
@@ -215,6 +215,8 @@ class Evidence:
                 plan.setdefault("builds", {}).setdefault(event["case"], build) == build,
                 "A build changed within this case",
             )
+            if "platform" in event:
+                platform_key(event)
             obligation = plan["requirements"].get(event["case"])
             if obligation and event["verdict"] == "pass":
                 require(
