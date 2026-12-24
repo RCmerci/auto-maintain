@@ -2,11 +2,15 @@
 
 ## Exercise the running app
 
-The primary acceptance check for every code change is a real user operation. This includes internal refactors, dependencies, build and test code. For indirect changes, follow the affected consumer through the app. Pure prose changes still need the relevant documentation checks. Add the specialist checks, automated tests, applicable TLA+/TLC runs and code review. A model trace, CLI replay, API response, component harness or passing CI alone cannot establish app behavior.
+Trace the change to the operation that consumes it. Choose evidence that would expose a wrong result. A fresh verifier exercises that operation on the frozen candidate and compares it with the parent. Include relevant tests, model checks and code review. Pure prose changes need the relevant documentation checks.
+
+For a command, API, service, library, build or test tool, run the real entry point. Record the invocation, inputs, expected and observed effects, build identity and retained evidence. Explain the choice in the [operation checks](run-tools.md#independent-verification). For example, verify a test discovery fix by running the test tool and comparing the collected cases. If the same change affects an app workflow, also exercise that workflow in the app.
+
+For affected app behavior, use the running app. A model trace, CLI replay, API response, component harness or passing CI alone cannot establish app behavior.
 
 1. **Before editing**, map each changed behavior to a user entry point. Pick the affected web browser, desktop app or mobile simulator. Exercise each distinct platform path the change affects. For shared logic, explain which representative client covers it and name untested clients. Confirm the build, access, disposable data and time needed for both runs.
 2. **On the parent**, use representative, populated data that exercises the trigger and a nearby normal case. Reproduce the failure for a fix. For a behavior-preserving change, record the behavior to preserve. If a new operation is unavailable, show the prior user path and define the new expected result.
-3. **On the frozen candidate**, a fresh verifier builds and launches that exact app. Confirm the running build identity and reset the fixture. Perform the same actions manually or through UI automation using real controls. Check the visible result and affected state. For writes, reopen or reload and verify persistence. For startup, open populated data and wait for the expected content. An installed binary, process, shell screen or absence of a crash is insufficient.
+3. **On the frozen candidate**, a fresh verifier builds and launches that exact app. Confirm the running build identity and reset the fixture. Perform the same actions manually or through UI automation using real controls. Check the visible result and affected state. For durable writes, reopen or reload and verify persistence. For startup, open populated data and wait for the expected content. An installed binary, process, shell screen or absence of a crash is insufficient.
 4. **Inspect and record** the parent and candidate identities, platform and version, build, fixture, actions, expected and actual results, captures and gaps. Keep screenshots or clips in private evidence. Add logs or persisted state for effects that are hard to see. Label test hosts and their limits. A host must run the real affected path. Reject mocks, stale builds and routes that bypass the changed code.
 5. **Decide from observation.** A wrong result fails even if every other check passes. A missing app, unavailable simulator, unsafe fixture or incomplete run is inconclusive. Record the precise blocker or defer if time runs out. Never record passing verification, mark improved or publish until all affected operations pass. Rebuild and repeat after any change to the candidate.
 
@@ -35,6 +39,8 @@ The verifier challenges assumptions shared by the implementation and the replay.
 
 ## Capture on the VM
 
+Use the capture procedure for visual evidence. For text or data, keep the original observations and share a sanitized comparison.
+
 1. Put the user action, fixture, expected outcome, capture format, and delivery route in each relevant brief. Capture only the product window after login. Keep private content out of shared artifacts.
 2. Assign a persistent private directory outside the checkout, keyed by run ID and cycle number. Give each role a separate output folder. Keep the files until delivery is confirmed.
 3. Have the investigator or read-only baseline worker capture `before` on the confirmed parent SHA. A fresh verifier captures `after` on the [frozen candidate](candidate-tree.md). Match initial state, data, viewport, environment, and input. For different VMs, share approved copies and confirm comparable environments.
@@ -42,11 +48,11 @@ The verifier challenges assumptions shared by the implementation and the replay.
 
 | Change | Evidence for the reviewer |
 | --- | --- |
-| Every code change | Actual app actions, matched observations, expected result and retained screenshots or clips. Include an inline summary in the PR. |
-| User-perceptible change in any mode | Mandatory Before and After app screenshots for a stable symptom or paired real-time screen recordings spanning the same trigger and outcome for transient behavior. This includes internal defects users notice on reopen, sync or interaction. |
-| CLI, API, or headless defect | Supplement the app check with side-by-side terminal captures, actual responses, or persisted state with the same input |
-| Performance | Chart of repeated measurements on a common scale, units, sample counts, variation, absolute results, and relative change when defined |
-| Perceptible latency | Include real-time clips from input to usable result. Record separately from benchmark samples. |
+| Every code change | Actual operations, matched observations, expected result and supporting evidence. Include an inline summary in the PR. |
+| User-perceptible change affecting an app | Mandatory Before and After app screenshots for a stable symptom or paired real-time screen recordings spanning the same trigger and outcome for transient behavior. This includes internal defects users notice on reopen, sync or interaction. |
+| CLI, API, or headless defect | Compare terminal output, actual responses or persisted state with the same input. |
+| Performance | Report comparable measurements, units, sample counts, variation, absolute results and relative change when defined. Use a chart if it clarifies the comparison. |
+| Perceptible app latency | Include real-time clips from input to usable result. Record separately from benchmark samples. |
 
 ## Hand off a bug replay
 
@@ -66,7 +72,7 @@ If a detector exits zero when it finds the bug, label it as reproduction evidenc
 - The verifier reruns the checks. The leader assembles the comparison under [evidence ownership](worker-protocol.md#evidence-ownership) and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.
 - For text comparisons, put the observed values directly under **Before / After** in the PR's verification section. A chart rendered from measured values can also be included inline. Keep source data in the cycle directory.
 - The leader checks privacy, decides which captures may be shared and names the exact files and digests. Keep the originals private. Use the [authorized publishing host](publication.md#attachments) for GitHub PR description attachments only. Never commit captures on any branch.
-- For a user-perceptible change, label **Before** and **After** separately and caption the same action and both outcomes. Require the matching app screenshots or playable recordings. Check the rendered PR and inspect both as a reviewer. A file digest verifies bytes only.
+- For a user-perceptible app change, use standalone **Before** and **After** labels, table headers or labels followed by a colon. Caption the same action and both outcomes. Require the matching app screenshots or playable recordings. Check the rendered PR and inspect both as a reviewer. A file digest verifies bytes only.
 - On a partial upload or inaccessible link, preserve the evidence, read the PR and hold stack advancement. [Record replacements](run-tools.md#replace-comparison-links) after verification. Keep the private paths, PR reference and replay steps in the cycle record.
 
 ## Private media tools

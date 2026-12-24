@@ -8,7 +8,7 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 ## Investigate
 
 - Pick a reader and task. Compare the README, CLI help, API reference, and examples against the current implementation and documented intent.
-- Follow a first install or common workflow. Find the first missing prerequisite, stale claim, duplicate instruction, or unnecessary detour.
+- Follow the affected reader path far enough to identify a missing prerequisite, stale claim, duplicate instruction or unnecessary detour.
 - Distinguish stale prose from a product violating its contract. Return suspected defects to the leader.
 
 ## Implement
@@ -18,7 +18,7 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 ## Verify
 
-- Start from the stated prerequisites in a disposable environment. Run the affected installation steps and examples. Compare actual output to the stated result.
+- For procedural changes, run the affected steps or examples from the stated prerequisites in a disposable environment. For reference changes, check the corrected claim against its source.
 - Check links, references to removed pages, and consistency with help and API behavior. Inspect destructive or publishing steps without running them.
 
 ## Evidence

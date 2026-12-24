@@ -6,7 +6,7 @@ Set `tools` to the trusted leader scripts directory, `leader` to its `leader.py`
 
 | Command | Agent supplies | Observation |
 | --- | --- | --- |
-| `operations.py clock` | `duration` and optional absolute `started_at` | UTC start, deadline and wrap-up boundary |
+| `operations.py clock` | `duration` and optional absolute `started_at` | UTC start, deadline and suggested wrap-up time |
 | `operations.py target` | An explicit `url` or checkout `repo`, optional `branch` | Host, canonical repository, numeric ID, target branch, full base and reported push permission |
 | `operations.py probe` | `repo`, `commands`, readable `paths`, optional `min_bytes` and target `context` | Command paths, versions, digests, space, identity, signing, fetch access, permissions, rules and separate attachment flags |
 | `operations.py deploy` or `remote-check` | Authorized SSH destination `vm` and canonical new or existing `directory` | Compared helper files and executable modes |
@@ -40,17 +40,17 @@ Use `operations.py` on the VM with `repo` set to the absolute checkout root and 
 
 ## Timing diagnosis
 
-Before dispatching any writer, decide whether the defect depends on event order or timing. Revisit the decision when new evidence changes the failure model, including after rejection. Ask whether changing the order of a callback, retry or user action changes the outcome. An asynchronous API alone does not establish a timing defect. If the decision changes, stop affected edits and use a new candidate and cycle for the revised checklist.
+Decide whether event order changes the outcome. Revisit that judgment when new evidence changes the explanation. A callback alone does not establish a timing defect.
 
-For a timing defect, reproduce the failure on the current parent and vary only the suspected ordering or timing to obtain a passing control. Trace both attempts through the relevant state transitions and guards. Identify the first incorrect decision and explain how it causes the observed outcome. Use [isolated diagnostic probes](worker-protocol.md#scope-experiments-explicitly) if needed. A symptom or a proposed patch alone is insufficient. If the evidence is inconclusive, keep the work read-only or defer it.
+For timing defects, explain the cause on the current parent and cite the evidence that distinguishes it from other explanations. Choose the method that fits the failure. A deterministic replay, a trace with several outcomes or a focused [probe](worker-protocol.md#scope-experiments-explicitly) can all help. Keep investigating or defer if the cause remains unclear.
 
-Record both observations and the cause in the [candidate](run-tools.md#opportunities-and-coverage). Inspect the retained artifacts before confirming that candidate's event key on the [initial checklist](run-tools.md#independent-verification). If the parent or candidate changes, investigate again and use a fresh checklist. Assign the independent verifier both schedules on the frozen candidate.
+Record the diagnosis on the [candidate](run-tools.md#opportunities-and-coverage). Confirm its event key on the checklist. If the diagnosis changes before implementation starts, replace the candidate and register a fresh checklist in the same cycle. After writer dispatch, preserve the old assignment and use a fresh cycle for a replacement candidate. Extra cases can extend a current checklist without changing its diagnosis.
 
 Use the same `cycle` and `item` on every writer task, including manually recorded tasks. The worker brief reads the confirmed diagnosis from the journal. Never supply timing fields on a task or override the decision when adding cases.
 
 ## Worker lifecycle
 
-Create a [private task](run-tools.md#vm-tasks) first. The leader selects the role, specialist, resources, allowed paths, time and evidence obligations. Read [assignment guidance](worker-protocol.md#compose-the-brief). Use `worker brief` to preview, then `worker start` with the same explicit assignment on the leader.
+Create a [private task](run-tools.md#vm-tasks) first. Select the specialist for the assigned question. A verifier can use a different mode from the writer. Choose resources, allowed paths, evidence and a task deadline within the user’s time limit. Treat the wrap-up estimate as guidance. Read [assignment guidance](worker-protocol.md#compose-the-brief). Use `worker brief` to preview, then `worker start` with the same explicit assignment on the leader.
 
 ```json
 {

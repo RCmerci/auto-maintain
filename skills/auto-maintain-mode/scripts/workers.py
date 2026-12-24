@@ -21,7 +21,7 @@ from constraints import (
     text_field,
 )
 from decisions import claim
-from operations import remote_tools, window
+from operations import remote_tools
 from run_state import MODES
 
 
@@ -50,7 +50,7 @@ def brief(state, spec):
         require(path.name == pin, "Use the pinned specialist workspace")
         lines.append(
             f"Read {path}/.pi/skills/auto-maintain-{mode}-mode/SKILL.md. Follow the {role} section only. "
-            "Supply only your role's share of the cycle evidence. Never switch modes."
+            "Supply only your role's share of the cycle evidence."
         )
     capture = spec.get("capture", "none")
     require(
@@ -79,15 +79,10 @@ def brief(state, spec):
         diagnosis = state.evidence.writer_diagnosis(state, spec)
         lines.append("Stop before editing if a timing dependency lacks a confirmed cause on this parent.")
         if diagnosis:
-            for case, title in (("trace", "Failing event trace"), ("control", "Passing control")):
-                attempt = diagnosis[case]
-                lines.append(f"{title}: {attempt['observed']} ({attempt['artifact']})")
             lines.append("Confirmed cause: " + diagnosis["cause"])
+            lines.append("Supporting evidence: " + diagnosis["evidence"])
     elif role == "investigate":
-        lines.append(
-            "For timing defects, trace the failing event order and a matched passing control on the parent. "
-            "Identify the first incorrect decision or report the cause as unresolved."
-        )
+        lines.append("For timing defects, explain the event order and evidence for the cause or report uncertainty.")
     if role in ("implement", "verify"):
         plan = state.evidence.plans[spec["cycle"]]
         for case, task in plan["cases"].items():
@@ -100,7 +95,7 @@ def brief(state, spec):
         lines.extend(
             [
                 "Assigned app operation: " + text_field(spec, "app"),
-                "Observe the actual build and stated fixture. Inspect persisted changes after reopening. "
+                "Observe the actual build and stated fixture. Reopen to check persistence when relevant. "
                 "Record visible results and gaps. Never capture authentication or unrelated windows.",
             ]
         )
@@ -151,10 +146,9 @@ def start(state, spec, record, root):
         "Reconcile any prior dispatch",
     )
     require(not state.pending_writes, "Reconcile outstanding external actions")
-    clock = window(state.run["started_at"], state.run["deadline"])
     deadline = instant(spec["deadline"])
     require(
-        instant(clock["started_at"]) <= datetime.now(timezone.utc) < deadline <= instant(clock["wrap_up"]),
+        instant(state.run["started_at"]) <= datetime.now(timezone.utc) < deadline <= instant(state.run["deadline"]),
         "Task deadline crosses the work window",
     )
     require(Path(spec["directory"]).parts[-2:] == ("tasks", key), "Wrong managed task directory")
@@ -162,7 +156,7 @@ def start(state, spec, record, root):
     if spec["phase"] == "investigate":
         item = state.items[spec["item"]]
         require(
-            item["mode"] == spec["mode"] and item["revision"] == state.tip and item in state.eligible_items(),
+            item["revision"] == state.tip and item in state.eligible_items(),
             "Select a current investigation",
         )
     if spec["phase"] in ("implement", "verify", "publish"):
@@ -176,10 +170,7 @@ def start(state, spec, record, root):
         if spec["phase"] == "publish":
             state.gate(cycle)
         else:
-            require(
-                cycle not in state.verified and spec["mode"] == state.items[spec["item"]]["mode"],
-                "Invalid implementation assignment",
-            )
+            require(cycle not in state.verified, "Cycle already verified")
         if spec["phase"] == "verify":
             require(
                 cycle in state.evidence.frozen and key in plan["cases"].values(),
@@ -206,6 +197,7 @@ def start(state, spec, record, root):
             "vm",
             "agent",
             "workspace",
+            "repo",
             "directory",
             "deadline",
             "leases",

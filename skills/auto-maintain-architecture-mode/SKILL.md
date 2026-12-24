@@ -9,7 +9,7 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 - Trace a real change with excessive impact. Find cycles, mixed responsibilities, duplicated business rules, multiple owners, inverted dependencies, leaked internals, and parameter chains.
 - Use `$principle-foundational-thinking` to trace data and mutations. For competing writers, consult `$principle-separate-before-serializing-shared-state`.
-- Use the local design steps in `$architect` to compare two feasible shapes against the same contract. Weigh migration cost, caller burden, and ownership. Return contested decisions to the leader.
+- Compare viable alternatives when the ownership decision is unclear. Use the local design steps in `$architect` if helpful. Weigh migration cost and caller burden. Return contested decisions to the leader.
 
 ## Implement
 
@@ -25,7 +25,7 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 Use the assigned `verification.py scan` rules to list literal edges and `compare` to show additions and removals. Trace indirect callers yourself before concluding that ownership changed.
 
-Return before/after Mermaid dependency diagrams showing ownership and edge direction, the alternative considered, migration cost, and consumer results. During investigation label proposed edges as hypothetical.
+Explain the ownership change, dependency direction, migration cost and effects on consumers. Use a diagram when it clarifies the change. Distinguish proposed edges from observed dependencies.
 
 ## Skip when
 

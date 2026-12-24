@@ -60,14 +60,6 @@ def permit(state, cycle, spec, inspect_stack, record):
             spec["location"] == "leader" and grant.get("source") == text_field(spec, "source"),
             "Use the approved private VM source",
         )
-    require(not state.pending_writes, "Reconcile outstanding actions before requesting another permit")
-    require(
-        all(
-            t["status"] == "released" or t["phase"] == "publish" and t["cycle"] == cycle
-            for t in state.tasks.values()
-        ),
-        "Release other workers before publishing",
-    )
     previous_steps = state.publication.get(cycle, {})
     if action == "edit" and cycle not in state.prs:
         require(
@@ -76,6 +68,7 @@ def permit(state, cycle, spec, inspect_stack, record):
         )
     upstream = None
     if action == "edit" and cycle in state.prs:
+        state.check_publication_access(cycle)
         published = state.prs[cycle]
         require(
             (spec["number"], spec["head"]) == (published["number"], published["head"]),
@@ -115,14 +108,14 @@ def permit(state, cycle, spec, inspect_stack, record):
     media = spec.get("media", {})
     excluded = []
     retained = {}
-    if proof["user_perceptible"]:
+    if "comparison" in proof:
         digests = proof["comparison"]["digests"]
         excluded = [digests[k] for k in ("before", "after")]
         require(
             len(set(excluded)) == 2 and all(len(h) == 64 for h in excluded),
             "Supply the approved capture digests",
         )
-    if action == "create" and proof["user_perceptible"]:
+    if action == "create" and "comparison" in proof:
         require(set(media) == {"before", "after"}, "Use the two reviewed media slots")
         for side, artifact in media.items():
             require(
@@ -132,10 +125,10 @@ def permit(state, cycle, spec, inspect_stack, record):
     elif action == "edit":
         require(set(media) <= {"before", "after", "counterexample"}, "Unexpected evidence slot")
         require(
-            proof["user_perceptible"] or not media.keys() & {"before", "after"},
+            "comparison" in proof or not media.keys() & {"before", "after"},
             "Review the user impact before adding a comparison",
         )
-        if proof["user_perceptible"]:
+        if "comparison" in proof:
             previous = state.events[state.media[cycle]] if cycle in state.media else previous_steps["create"]
             for side in ("before", "after"):
                 if side in media:

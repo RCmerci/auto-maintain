@@ -7,25 +7,25 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 ## Investigate
 
-- Inspect startup, frequent operations, repeated work, CPU, memory, and I/O. Select one user-visible operation and a correctness check.
+- Inspect startup, frequent operations, repeated work, CPU, memory, and I/O. Select a representative operation and a correctness check.
 - Use `perf-issue.md` and `$benchmark-checklist` to measure baseline variation. Profile separately. Identify the limiting mechanism with `$principle-explain-the-number`.
 - Propose a minimum worthwhile gain and acceptable tradeoffs based on user impact, noise, and complexity. Have the leader record them before implementation.
 
 ## Implement
 
 - Remove redundant work first. Change one mechanism at a time using `$principle-sequence-verifiable-units`.
-- For a sustained target, use only the fixed-workload experiment method in `hillclimb.md` within the brief's limits. Keep the benchmark and acceptance criteria fixed.
+- Choose a workload that exposes the bottleneck. A fixed workload can isolate per-operation cost. A load sweep can expose saturation. Keep comparison conditions and acceptance criteria stable across revisions.
 
 ## Verify
 
 - Repeat comparable runs on the parent and integrated versions. Control workload, build, warmup, and caches. Interleave runs when VM load varies.
-- Require equivalent user inputs, completed operations, and correct outputs. Internal computations may decrease. Check errors, tail latency, peak memory, and CPU tradeoffs.
+- Match offered work, count completed operations and check outputs for correctness. Internal computations may decrease. Check errors, tail latency, peak memory, and CPU tradeoffs.
 
 ## Evidence
 
 Use `verification.py benchmark` for an assigned schedule or `samples` for recorded observations. Decide whether the workload is representative and the observed gain exceeds noise.
 
-Plot both results on a common scale with units, sample counts, spread, absolute values, and percentage change when defined. Return commands, environment, mechanism, and raw data paths. For perceptible waits, capture matched real-time clips outside timed samples. Report any missing capture.
+Report units, sample counts, spread and absolute results. Plot matched series on a common scale when useful. Return commands, environment, mechanism, and raw data paths. For user-perceptible app waits, capture matched real-time clips outside timed samples. Report any missing capture.
 
 ## Skip when
 

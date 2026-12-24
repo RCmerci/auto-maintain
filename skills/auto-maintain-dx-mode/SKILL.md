@@ -7,7 +7,7 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 ## Investigate
 
-- Replay setup from a clean checkout in an isolated VM. Compare local and CI build, test, lint, and run paths. Find the first hidden prerequisite or confusing diagnostic.
+- Replay the affected workflow on the isolated VM. Start clean when installation or hidden prerequisites matter. Compare relevant local and CI paths.
 - Look for recurring mistakes by humans or agents, repeated manual verification, and rules that depend on memory. Consult `$correct` when multiple examples show the same mistake.
 - For verification gaps, use the discovery methods in `$create-verification-skill` or the drift checks in `$maintain-verification-skill`. Return skill changes to the leader.
 
@@ -18,12 +18,12 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 ## Verify
 
-- Replay the clean setup, normal workflow, and original failure. Check status codes, diagnostic accuracy, and whether contributors and agents can recover without hidden knowledge.
+- Recheck the original failure and normal workflow under representative conditions. Inspect status codes, diagnostic accuracy and whether contributors can recover without hidden knowledge.
 - Distinguish local CI reproduction from an actual remote run. Apply `$benchmark-checklist` before claiming build or test speedups.
 
 ## Evidence
 
-Use `verification.py run` for the assigned clean setup and failure commands. Inspect the saved outputs to judge whether the diagnostic enables recovery.
+Use `verification.py run` for the assigned commands. Inspect the saved outputs to judge whether the diagnostic enables recovery.
 
 Return old and new command sequences, environment assumptions, observed exit statuses, and evidence that the original mistake is prevented or diagnosed.
 

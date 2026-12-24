@@ -123,10 +123,6 @@ def inspect_stack(state, resume=None):
                 pr["state"] == "MERGED" and live == resume["base"],
                 "Resume requires a merged tip and the current target",
             )
-            refs = api("/git/matching-refs/heads/" + quote(branch, safe="/"))
-            require(
-                all(ref["ref"] != "refs/heads/" + branch for ref in refs), "Merged source branch still exists"
-            )
             open_prs = api("/pulls?state=open", "--paginate", "--slurp")
             require(
                 all(other["base"]["ref"] != branch for page in open_prs for other in page),

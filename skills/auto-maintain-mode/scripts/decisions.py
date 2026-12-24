@@ -1,6 +1,7 @@
 """Check worker ownership, recorded obligations and agent-supplied decisions."""
 
 import re
+from pathlib import PurePosixPath
 
 from constraints import label, oid, relative, require, ssh_source, text_field
 
@@ -18,12 +19,18 @@ def claim(tasks, event):
     for other in tasks.values():
         if other.get("status") == "released":
             continue
-        require(other["cycle"] == event["cycle"], "Reconcile the preceding cycle first")
-        if other["status"] == "running" and event["phase"] in ("implement", "verify", "publish"):
-            require(
-                event["phase"] == other["phase"] and event["phase"] != "publish",
-                "Stop workers before changing roles",
-            )
+        if other["status"] == "running":
+            phases = {event["phase"], other["phase"]}
+            require("publish" not in phases, "Publication requires exclusive access")
+            if phases <= {"implement", "verify"}:
+                require(len(phases) == 1 and event["cycle"] == other["cycle"], "Conflicting candidate work")
+            elif "implement" in phases and event.get("vm") == other.get("vm"):
+                left, right = (PurePosixPath(t.get("repo", "")) for t in (event, other))
+                require(
+                    all(p.is_absolute() and ".." not in p.parts for p in (left, right))
+                    and left != right and left not in right.parents and right not in left.parents,
+                    "Use separate checkouts for concurrent investigation and implementation",
+                )
         require(not leases.intersection(other.get("leases", [])), "Resource in use")
         if event.get("vm") != other.get("vm"):
             continue
@@ -36,27 +43,6 @@ def claim(tasks, event):
                 all(r != path and r not in path.parents and path not in r.parents for r in roots),
                 "Overlapping write scopes",
             )
-
-
-def validate_diagnosis(diagnosis):
-    def observation(entry, field):
-        value = text_field(entry, field).strip().casefold().rstrip(".")
-        require(
-            value and value not in {"unknown", "inconclusive", "not tested", "unconfirmed", "n/a", "tbd"},
-            "Record the observed timing evidence or continue investigating",
-        )
-
-    require(isinstance(diagnosis, dict), "Supply the timing diagnosis")
-    observation(diagnosis, "cause")
-    for case, outcome in (("trace", "reproduced"), ("control", "passed")):
-        attempt = diagnosis[case]
-        require(isinstance(attempt, dict) and attempt.get("outcome") == outcome, f"Expected {case} {outcome}")
-        observation(attempt, "observed")
-        relative(text_field(attempt, "artifact"))
-    require(
-        diagnosis["trace"]["artifact"] != diagnosis["control"]["artifact"],
-        "Identify separate failing and passing observations",
-    )
 
 
 class Evidence:
@@ -83,7 +69,17 @@ class Evidence:
             label(case)
             label(task)
         version = state.versions[event["item"]]
-        if cycle not in self.plans:
+        previous = self.plans.get(cycle)
+        if previous and previous["version"] != version:
+            require(
+                previous["item"] == event["item"]
+                and not any(
+                    task["kind"] == "task" and task["cycle"] == cycle and task["phase"] in ("implement", "verify")
+                    for task in state.events.values()
+                ),
+                "Use a fresh cycle after dispatch",
+            )
+        if not previous or previous["version"] != version:
             timing = event.get("timing_sensitive")
             require(isinstance(timing, bool), "Classify timing sensitivity on the initial checklist")
             if timing:

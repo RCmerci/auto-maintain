@@ -9,6 +9,9 @@ from urllib.parse import urlsplit
 
 from constraints import require, text_field
 
+GUI_PLATFORMS = ("web", "desktop", "simulator", "device")
+NON_GUI_PLATFORMS = ("cli", "api", "service", "library", "build", "test")
+
 
 def verify_prose_diff(proof, repo, vm):
     """Read only path and mode changes between the two verified Git objects."""
@@ -59,7 +62,36 @@ def check_app_evidence(state, event, repo, vm):
         return
 
     require(type(proof.get("user_perceptible")) is bool, "Classify user impact in every mode")
-    if proof["user_perceptible"]:
+    if not proof["user_perceptible"]:
+        text_field(proof, "impact_reason")
+        require("comparison" not in proof, "Resolve conflicting user impact and comparison")
+
+    if "prose_only" in proof:
+        require(
+            "app_checks" not in proof and isinstance(proof["prose_only"], list) and proof["prose_only"],
+            "Supply only the reviewed prose paths",
+        )
+        if event["kind"] == "verification":
+            verify_prose_diff(proof, repo, vm)
+    else:
+        checks = proof.get("app_checks")
+        require(isinstance(checks, list) and checks, "Missing operation checks for the frozen tree")
+        for check in checks:
+            require(
+                isinstance(check, dict) and check.get("verdict") == "pass",
+                "Every affected operation must pass",
+            )
+            platform = check.get("platform")
+            require(platform in GUI_PLATFORMS + NON_GUI_PLATFORMS, "Identify the affected entry point")
+            require(check.get("data") in ("real", "sanitized", "synthetic"), "Identify test data")
+            if platform in NON_GUI_PLATFORMS or check["data"] == "synthetic":
+                text_field(check, "reason")
+            for field in ("steps", "expected", "observed", "evidence"):
+                text_field(check, field)
+        if proof["user_perceptible"] and any(c["platform"] in GUI_PLATFORMS for c in checks):
+            require("comparison" in proof, "Supply paired media for visible app changes")
+
+    if "comparison" in proof:
         pair = proof.get("comparison")
         require(
             isinstance(pair, dict) and pair.get("kind") in ("screenshots", "recordings"),
@@ -71,39 +103,11 @@ def check_app_evidence(state, event, repo, vm):
         )
         if event["kind"] == "pr":
             check_urls(event, state.run["host"])
-    else:
-        text_field(proof, "impact_reason")
-        require("comparison" not in proof, "Resolve conflicting user impact and comparison")
-        if event["kind"] == "pr":
-            require(
-                "before_url" not in event and "after_url" not in event,
-                "Classify the comparison before publication",
-            )
-
-    if "prose_only" in proof:
+    elif event["kind"] == "pr":
         require(
-            "app_checks" not in proof and isinstance(proof["prose_only"], list) and proof["prose_only"],
-            "Supply only the reviewed prose paths",
+            "before_url" not in event and "after_url" not in event,
+            "No comparison was approved for this change",
         )
-        if event["kind"] == "verification":
-            verify_prose_diff(proof, repo, vm)
-        return
-    checks = proof.get("app_checks")
-    require(isinstance(checks, list) and checks, "Missing app checks for the frozen tree")
-    for check in checks:
-        require(
-            isinstance(check, dict) and check.get("verdict") == "pass",
-            "Every affected app operation must pass",
-        )
-        require(
-            check.get("platform") in ("web", "desktop", "simulator", "device"),
-            "Identify the running app platform",
-        )
-        require(check.get("data") in ("real", "sanitized", "synthetic"), "Identify test data")
-        if check["data"] == "synthetic":
-            text_field(check, "reason")
-        for field in ("steps", "expected", "observed", "evidence"):
-            text_field(check, field)
 
 
 def check_urls(event, host):
@@ -190,10 +194,13 @@ class ComparisonHTML(HTMLParser):
 
     def handle_data(self, data):
         if not self.skipped and data.strip():
-            text = re.sub(r"https?://\S+", "", data)
-            for match in re.finditer(r"\b(before\s*/\s*after|before|after|counterexample)\b", text, re.I):
-                word = match.group().lower()
-                self.events.append(("label", "pair" if "/" in word else word, self.cell))
+            for line in data.splitlines():
+                label = line.partition(":")[0].strip().casefold()
+                if re.fullmatch(r"before\s*/\s*after", label):
+                    label = "pair"
+                elif label not in ("before", "after", "counterexample"):
+                    continue
+                self.events.append(("label", label, self.cell))
             self.capture_link()
 
     def errors(self, kind, links):

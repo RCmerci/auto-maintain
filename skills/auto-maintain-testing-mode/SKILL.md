@@ -20,12 +20,12 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 ## Verify
 
-- Apply `$principle-prove-it-works`. Show the check fails for the intended regression and passes on correct behavior using a known bad fixture or a disposable broken copy.
+- Apply `$principle-prove-it-works`. Choose a check that distinguishes the target failure from correct behavior. Examples include a known bad fixture, a recorded failure order or an authorized disposable mutation.
 - Run neighboring cases. For flakes, repeat the triggering order and a control order. For deletion, show the surviving check still catches the fault. Measure setup cost if claiming savings.
 
 ## Evidence
 
-Use `verification.py control` to match the approved mutation digest and exact failing test IDs. Inspect each failure to establish that it exercises the intended contract.
+For a mutation, use `verification.py control` to match the approved mutation digest and exact failing test IDs. Inspect each failure to establish that it exercises the intended contract.
 
 Return the protected behavior, production trace or contract, failure and success observations, reproducible inputs, and surviving coverage. Report any real product defect separately with the original expectation intact.
 

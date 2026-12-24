@@ -1,10 +1,10 @@
 """Validate journal transitions and derive the local maintenance state."""
 
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 from constraints import instant, label, oid, require, text_field
-from decisions import Evidence, authorization, claim, validate_diagnosis
+from decisions import Evidence, authorization, claim
 
 
 def context(data):
@@ -33,7 +33,7 @@ MODES = (
     "testing",
 )
 PRIORITIES = ("regression", "critical", "explore", "normal", "marginal")
-RATINGS = {"low": 0, "medium": 1, "high": 2}
+RATINGS = {"low", "medium", "high"}
 
 
 def validate_note(note):
@@ -126,8 +126,6 @@ class RunState:
         self.pending_writes = {}
         self.publication = {}
 
-        self.last_mode = {}
-        self.last_area = {}
         self.modes = dict.fromkeys(MODES, "unexplored")
         self.areas = {}
         for key, event in journal["events"].items():
@@ -340,15 +338,20 @@ class RunState:
         allowed = self.regressions.union(self.review_holds.values())
         return not allowed or (None not in allowed and item in allowed)
 
-    def gate(self, cycle):
+    def check_publication_access(self, cycle):
         require(
             not self.pending_writes
             and all(
-                t["status"] == "released" or t["cycle"] == cycle and t["phase"] == "publish"
+                t["status"] == "released"
+                or t["status"] == "exited" and t["phase"] in ("baseline", "investigate", "verify")
+                or t["cycle"] == cycle and t["phase"] == "publish"
                 for t in self.tasks.values()
             ),
-            "Reconcile outstanding writes and release other workers",
+            "Reconcile writes, stop readers and release writers before publication",
         )
+
+    def gate(self, cycle):
+        self.check_publication_access(cycle)
         ref = self.verified.get(cycle)
         require(ref, "Record independent verification before publication")
         proof = self.events[ref]
@@ -368,11 +371,11 @@ class RunState:
 
     def resolve_steer(self, event):
         key = text_field(event, "steer")
-        require(key == next(iter(self.pending_steers), None), "Handle the oldest pending steer first")
+        require(key in self.pending_steers, "Unknown or resolved steer")
         if event["phase"] == "selected":
             require(
-                int(event["cycle"]) > int(self.pending_steers[key]["cycle"]),
-                "Steering applies to a later cycle",
+                int(event["cycle"]) >= int(self.pending_steers[key]["cycle"]),
+                "Selection predates the request",
             )
             item = self.items[event["item"]]
             require(
@@ -484,23 +487,20 @@ class RunState:
         oid(event["revision"])
         text_field(event, "evidence")
         require(mode in MODES, "Invalid mode")
-        previous = self.items.get(item)
-        if previous:
-            require(
-                (mode, area) == (previous["mode"], previous["area"]),
-                "Use a new item for a different mode or area",
-            )
         priority, status = event["priority"], event["status"]
         if "diagnosis" in event:
             require(status == "candidate", "Attach the diagnosis to a candidate")
-            validate_diagnosis(event["diagnosis"])
+            diagnosis = event["diagnosis"]
+            require(isinstance(diagnosis, dict), "Supply a diagnosis with supporting evidence")
+            text_field(diagnosis, "cause")
+            text_field(diagnosis, "evidence")
         require(priority in PRIORITIES, "Invalid opportunity priority")
         require(
             status in ("planned", "candidate", "no_change", "improved", "blocked", "deferred"),
             "Invalid opportunity status",
         )
         for field in ("impact", "confidence", "cost"):
-            require(event.get(field, "medium") in RATINGS, f"Invalid {field}")
+            require(field not in event or event[field] in RATINGS, f"Invalid {field}")
         if status == "planned":
             require(priority == "explore", "Uninvestigated work needs a discovery brief")
         if status in ("candidate", "improved"):
@@ -520,7 +520,6 @@ class RunState:
             expected = published["head"] if published else proof["parent"]
             require(expected == event["revision"] == self.tip, "Wrong improvement revision")
             require(self.allowed(item), "Blocked improvement")
-            self.last_mode[mode] = self.last_area[area] = len(self.events)
             if published:
                 self.regressions.discard(item)
         elif status == "no_change" and item in self.regressions:
@@ -560,7 +559,6 @@ class RunState:
 
     def plan(self, now):
         queue = [dict(item, needs_recheck=item["revision"] != self.tip) for item in self.eligible_items()]
-        rank(queue, self.items.values(), self.last_mode, self.last_area)
         gaps = [
             item
             for item in self.items.values()
@@ -584,28 +582,3 @@ class RunState:
             unpublished=unpublished,
             budget=self.discovery.budget(now),
         )
-
-
-def rank(queue, items, last_mode, last_area):
-    modes, areas = Counter(), Counter()
-    for item in items:
-        if item["status"] in ("candidate", "improved"):
-            modes[item["mode"]] += 1
-            areas[item["area"]] += 1
-
-    def order(item):
-        impact, confidence, cost = (
-            RATINGS[item.get(field, "medium")] for field in ("impact", "confidence", "cost")
-        )
-        return (
-            PRIORITIES.index(item["priority"]),
-            -impact,
-            -confidence,
-            cost,
-            last_mode.get(item["mode"], -1),
-            last_area.get(item["area"], -1),
-            modes[item["mode"]],
-            areas[item["area"]],
-        )
-
-    queue.sort(key=order)

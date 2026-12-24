@@ -274,7 +274,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
             prompt = self.worker_call("brief", phase=phase, mode="bugfix", item="tap", paths=paths)["brief"]
             self.assertIn(f"Follow the {phase} section only.", prompt)
             self.assertEqual(prompt.count("Supply only your role's share of the cycle evidence."), 1)
-            self.assertEqual(prompt.count("Never switch modes."), 1)
+            self.assertIn("auto-maintain-bugfix-mode/SKILL.md", prompt)
             self.assertIn("Product edits: source." if paths else "Product edits: none.", prompt)
         for phase in ("baseline", "publish"):
             prompt = self.worker_call("brief", phase=phase)["brief"]
@@ -307,11 +307,8 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.record("plan", "checklist", item="tap", parent=self.base, cases={"tap": "reader"}, **fields)
 
     def diagnosis(self):
-        return dict(trace=dict(outcome="reproduced", artifact="probe/coast.log",
-                               observed="Tap reached the guard while coasting"),
-                    control=dict(outcome="passed", artifact="probe/stable.log",
-                                 observed="Settled tap passed the same guard"),
-                    cause="Dragging stayed true after release")
+        return dict(cause="Dragging stayed true after release",
+                    evidence="probe/taps.json records both coasting and settled taps")
 
     def test_timing_diagnosis_precedes_writer_dispatch(self):
         writer = dict(phase="implement", mode="bugfix", paths=["source"], item="tap")
@@ -331,21 +328,22 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.worker_call("start", **writer)
         prompt = (self.root / "sent").read_text()
         self.assertIn(diagnosis["cause"], prompt)
-        for case in ("trace", "control"):
-            self.assertIn(diagnosis[case]["observed"], prompt)
-            self.assertIn(diagnosis[case]["artifact"], prompt)
+        self.assertIn(diagnosis["evidence"], prompt)
 
-    def test_diagnosis_requires_distinct_observed_outcomes_and_a_cause(self):
+    def test_reassess_timing_before_dispatch_in_same_cycle(self):
+        self.candidate()
+        self.checklist(timing_sensitive=False)
+        self.record("new", "opportunity", item="tap", mode="state-machine", area="scroll",
+                    revision=self.base, priority="normal", status="candidate", evidence="New findings",
+                    diagnosis=self.diagnosis())
+        self.record("revised", "checklist", item="tap", parent=self.base, cases={"tap": "reader"},
+                    timing_sensitive=True, confirmed_diagnosis="new")
+        brief = self.worker_call("brief", phase="implement", mode="bugfix", item="tap", paths=["source"])
+        self.assertIn(self.diagnosis()["cause"], brief["brief"])
+
+    def test_diagnosis_requires_evidence_and_cause(self):
         d = self.diagnosis()
-        for invalid in (
-            dict(trace="inconclusive", control="not tested", cause="unknown"),
-            dict(d, cause=" Unknown. "), dict(d, cause="  "),
-            dict(d, trace=dict(d["trace"], outcome="inconclusive")),
-            dict(d, control=dict(d["control"], outcome="not tested")),
-            dict(d, control=dict(d["control"], observed="not tested")),
-            dict(d, control=dict(d["control"], artifact="")),
-            dict(d, control=dict(d["control"], artifact=d["trace"]["artifact"])),
-        ):
+        for invalid in (dict(d, cause=" "), dict(d, evidence=""), {}, "unsupported"):
             with self.subTest(invalid=invalid):
                 self.candidate(diagnosis=invalid, ok=False)
         self.candidate()
@@ -409,6 +407,37 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         final = self.cli("leader", "finish", self.run)
         self.assertEqual(final["outstanding"], [])
         self.assertEqual(final["tasks"]["case1"]["status"], "released")
+
+    def test_specialist_can_verify_a_different_mode_during_wrap_up(self):
+        self.candidate()
+        self.checklist(timing_sensitive=False)
+        self.record("writer", "task", phase="implement", item="tap", agent="a")
+        self.record("frozen", "freeze", item="tap", implementer="writer", parent=self.base,
+                    tree=BASE, index=BASE, paths=["source"], digest="b" * 64, evidence="reviewed")
+        verifier = dict(task="reader", directory="/vm/tasks/reader", phase="verify",
+                        item="tap", mode="testing", app="Check the tooltip")
+        deadline = datetime.datetime.fromisoformat(self.ctx["deadline"])
+        self.worker_call("start", **verifier, deadline=(deadline + datetime.timedelta(seconds=1)).isoformat(),
+                         ok=False)
+        self.worker_call("start", **verifier, deadline=self.ctx["deadline"])
+        prompt = (self.root / "sent").read_text()
+        self.assertIn("auto-maintain-testing-mode/SKILL.md", prompt)
+        self.assertNotIn("Inspect persisted changes after reopening.", prompt)
+
+    def test_isolated_investigation_can_overlap_a_writer_in_either_order(self):
+        self.candidate()
+        self.checklist(timing_sensitive=False)
+        self.record("reader", "task", phase="investigate", agent="reader", vm="vm2", pane="p",
+                    leases=["fixture"])
+        writer = dict(phase="implement", item="tap", mode="state-machine", paths=["source"])
+        self.worker_call("start", **writer, leases=["fixture"], ok=False)
+        self.worker_call("start", **writer)
+        peer = dict(kind="task", cycle="02", phase="investigate", agent="peer", pane="p2")
+        for conflict in (dict(vm="vm3", leases=["build:x"]), dict(vm="vm1", repo="/vm/checkout"),
+                         dict(vm="vm1", repo="/vm/checkout/sub"), dict(vm="vm1", repo="/vm")):
+            self.cli("leader", "run-manifest", "record", self.run, "peer", data=dict(peer, **conflict), ok=False)
+        self.cli("leader", "run-manifest", "record", self.run, "peer",
+                 data=dict(peer, vm="vm1", repo="/vm/snapshot"))
 
     def test_stale_investigation_and_concurrent_roles(self):
         self.record(

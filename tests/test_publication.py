@@ -264,6 +264,13 @@ class RecordingInspection(PublicationFixture):
 
 
 class Publication(PublicationFixture):
+    def test_exited_reader_cleanup_remains_outstanding_after_publication(self):
+        self.record("scan", "task", phase="investigate", agent="scan", vm="vm2", pane="p2")
+        self.permit("commit", message="a", ok=False)
+        self.record("scan-exit", "resource", task="scan", status="exited")
+        self.perform(self.permit("commit", message="a"))
+        self.assertIn("scan", self.cli("leader", "finish", self.run, ok=False)["outstanding"])
+
     def test_approval_scope_and_hold(self):
         commit = dict(message="a", paths=["extra"])
         self.permit("commit", ok=False, **commit)

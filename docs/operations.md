@@ -10,7 +10,7 @@ The agent selects the target, hosts, time budget, required capabilities and auth
 
 | ID | Command or event | Fact or constraint |
 | --- | --- | --- |
-| A01 | `operations.py clock` | Deadline and bounded wrap-up reserve |
+| A01 | `operations.py clock` | Run deadline and suggested wrap-up reserve |
 | A02 | `operations.py target` | Canonical host, name, repository ID, branch and full SHA |
 | A03 | `operations.py inspect` | Single matching fetch and push destination for origin |
 | A04 | `operations.py probe` | Tools, versions, paths and available bytes |
@@ -32,15 +32,15 @@ The agent supplies ratings, dispositions, steering interpretation, consolidation
 | B01 | `run-manifest record` | Locked atomic append with stable event keys |
 | B02 | `leader.py progress` | Event times, elapsed intervals and open endpoints |
 | B03 | `leader.py plan` | Overlapping discovery intervals counted once |
-| B04 | `worker start`, `progress` | Deadline validation, reserve and overdue tasks |
-| B05 | `steer`, `phase` | Ordered consumption of selected or deferred requests |
+| B04 | `worker start`, `progress` | Run deadline validation and overdue tasks |
+| B05 | `steer`, `phase` | Explicit selection or deferral of a pending request |
 | B06 | `leader.py plan` | Eligible queue, supplied ratings and stale revisions |
 | B07 | `opportunity` | Historical coverage, current dispositions and consolidated gaps |
 | B08 | `leader.py progress` | Local snapshot, observation time and outstanding work |
 | B09 | `note`, `run-manifest show` | Local cycle notes and final reflection with stable event keys |
 | B10 | `metrics` | Worker time, overlapping intervals, transcript usage estimates and optional leader usage |
 | B11 | `record-result`, `record-receipt`, `record-pr` | Journal bindings for explicit decisions and reviewed readbacks |
-| B12 | `run-manifest init`, `finish` | Private per-run temporary helper directory and final inventory |
+| B12 | `run-manifest init`, `progress`, `finish` | Private per-run temporary helper directory and inventory |
 
 ## C. Worker lifecycle and resources
 
@@ -55,7 +55,7 @@ The leader chooses roles, write scope, tasks, machines, consumers and leases. Se
 | C05 | `worker start` | Exclusive resource and overlapping write checks |
 | C06 | `worker status` | Bound session status and private transcript |
 | C07 | `close-task` | Idle check, exit, disappearance and returned shell |
-| C08 | `record-release`, `reconcile` | Exit, release receipt and previous-cycle completion |
+| C08 | `record-release`, `reconcile` | Exit, release receipt and outstanding cleanup |
 | C09 | `scratch-manager clone` | Private no-checkout clone at the expected parent |
 | C10 | `scratch-manager seed` | Independent copy of verified input bytes and modes |
 | C11 | `vm.py cache-key` | Source, lock, toolchain, platform and configuration key |
@@ -95,7 +95,7 @@ The verifier defines the contract, schedule, representative inputs and interpret
 | E08 | `verification.py benchmark`, `samples` | Fixed order, warmup, raw data, quantiles, deltas and plot |
 | E09 | `verification.py compare` | Ordered data, duplicate counts, IDs and metadata |
 | E10 | `verification.py files` | Artifact identity, size, digest and copy comparison |
-| E11 | `verification` | Explicit impact, app evidence, platform, fixture and verdict fields |
+| E11 | `verification` | Explicit impact, interface evidence, platform, fixture and verdict fields |
 | E12 | `verification.py scan` | Local links, heading text, snippets and exact help flags |
 | E13 | `compare`, `files` | Locked and observed package maps, changed entries and file hashes |
 | E14 | `scan`, `compare` | Tracked references and changes to supplied dependency edges |
@@ -147,7 +147,7 @@ The agent reviews applicability, upstream equivalence, open risks, the stop reas
 | H02 | `check-stack` | Named checks and missing or pending observations at the actual head |
 | H03 | `check-stack` | Paginated issue, review and inline comment versions |
 | H04 | `operations.py upstream` | Path intersections, tree IDs and non-publishing merge outcome |
-| H05 | `resume`, `upstream` | Active authorization, merged tip, deleted branch and dependencies |
+| H05 | `resume`, `upstream` | Active authorization, merged tip, current target and dependencies |
 | H06 | `leader.py reconcile` | Identity, last event, lock, workers, refs and uncertain operations |
 | H07 | `run-isolated`, `close-task --services-empty` | Empty server list, task and consumer exit records |
 | H08 | `scratch-manager release` | Owned disposable directory removed and evidence retained |

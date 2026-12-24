@@ -35,7 +35,7 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `phase` | The current phase and the leader's rationale |
 | `authorization`, `intent`, `receipt` | [Scoped decisions and operation readbacks](publication.md#authority) |
 | `stack` | Explicit stack snapshot |
-| `steer` | [User request](#steering) for the next eligible cycle |
+| `steer` | [User request](#steering) for consideration during the run |
 | `note` | [Cycle notes and final reflection](#cycle-notes) |
 | `discovery_start`, `discovery_end` | [Discovery intervals](#discovery-time) |
 | `task`, `observation`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
@@ -43,7 +43,7 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `opportunity` | [Investigation or candidate](#opportunities-and-coverage) with a stable item ID, mode, area, priority and evidence |
 | `checklist`, `freeze`, `result`, `resolution` | Assigned cases, independent evidence and explicit responses to negative findings |
 | `verification` | [Accepted evidence](#independent-verification) for one candidate |
-| `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros. Include both approved URLs for user-perceptible changes. |
+| `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros. Include both approved URLs for a recorded media comparison. |
 | `media_update` | [Replace comparison links](#replace-comparison-links) for an existing PR without rewriting its publication event |
 | `refresh` | New target SHA in `base` and baseline `evidence` before the first PR of a stack if the target advanced |
 | `resume` | Merged tip `number`, new target SHA in `base`, run-scoped `authorization` and inclusion `evidence` after reconciliation |
@@ -53,7 +53,7 @@ Every event needs a string `cycle` and a `kind`. Store only references to privat
 
 ## Temporary helpers
 
-Initialization creates `$run/tmp/helpers/` with private permissions. Prefer the bundled commands. Group related read-only steps in one call, such as fetching a report and listing its artifacts. Keep decisions about acceptance, release and publication separate. When a procedure recurs with different paths, tasks or cycles, save the common steps here, including logic held in session functions. Leave one-off queries inline. Pass changing inputs as literal arguments or JSON and read existing facts from the run. For example, invoke a run-specific report with `python3 "$run/tmp/helpers/summarize.py" --cycle 04`. Keep VM scratch scripts in the assigned task's private work directory. Preserve required replay inputs separately in evidence.
+Initialization creates `$run/tmp/helpers/` with private permissions. Prefer the bundled commands. Group related read-only steps in one call, such as fetching a report and listing its artifacts. Keep decisions about acceptance, release and publication separate. If reuse justifies a helper, save the common steps here so they survive interruption. Leave one-off queries inline. Pass changing inputs as literal arguments or JSON and read existing facts from the run. For example, invoke a run-specific report with `python3 "$run/tmp/helpers/summarize.py" --cycle 04`. Keep VM scratch scripts in the assigned task's private work directory. Preserve required replay inputs separately in evidence.
 
 Keep helpers out of the target checkout, shared directories and pinned tools. Never execute reports or use a helper to bypass a permit, journal constraint or review. Inspect source before reuse after interruption. Both `progress` and `finish` list helper filenames in `helpers`. Nothing is automatically executed, installed or carried into the next run.
 
@@ -82,7 +82,7 @@ For each `steer <prompt>` message, record one event under a stable key such as `
 
 `plan.pending_steers` lists the key, receipt cycle and prompt in arrival order, including after recovery. Check it before choosing from `plan.queue`. Reading the plan leaves both lists intact. A request changes selection only once and grants no coverage. Use the ordinary opportunity status and priority for the underlying work.
 
-At dispatch in a later cycle, link the oldest pending key to the eligible, current-revision opportunity in the selection event. Reconcile this event with live tasks on recovery before retrying dispatch.
+At dispatch, link the chosen pending key to the eligible, current-revision opportunity in the selection event. Reconcile this event with live tasks on recovery before retrying dispatch.
 
 ```json
 {"kind":"phase","cycle":"02","phase":"selected","steer":"01-steer-1","item":"cancel-search"}
@@ -106,17 +106,17 @@ The worker commands record an interval for each investigator automatically. Neve
 {"kind":"discovery_end","cycle":"01","start":"01-reader-clock","at":"2027-01-01T13:19:00Z"}
 ```
 
-Check `plan.budget` before each dispatch. `allocated_seconds` is one fifth of the original run. `used_seconds` counts overlapping intervals once. `mode_seconds` merges overlaps within each mode, so its sum can exceed elapsed discovery time. Open entries accrue through the current time up to the deadline. On recovery, reconcile `active` keys with the worker inventory and transcripts before resuming. Use `last_end`, `remaining_seconds` and `overrun_seconds` to plan the next investigation. Explain any reallocation and preserve wrap-up time.
+Use `plan.budget` for planning. The suggested `allocated_seconds` is one fifth of the original run. It does not limit dispatch. `used_seconds` counts overlapping intervals once. `mode_seconds` merges overlaps within each mode, so its sum can exceed elapsed discovery time. Open entries accrue through the current time up to the deadline. On recovery, reconcile `active` keys with the worker inventory and transcripts before resuming. Use `last_end`, `remaining_seconds` and `overrun_seconds` to plan the next investigation. Allow time to verify and clean up.
 
 ## Opportunities and coverage
 
-Use a new event key for every change in disposition and the same `item` for the same question. Keep its mode and area stable. An independent finding gets its own item. Supply the full inspected commit as `revision`. Example input to `run-manifest record` before dispatch:
+Use a new event key for every change in disposition and the same `item` for the same question. Update its mode or area when the evidence changes. An independent finding gets its own item. Supply the full inspected commit as `revision`. Example input to `run-manifest record` before dispatch:
 
 ```json
 {"kind":"opportunity","cycle":"01","item":"cancel-search","mode":"state-machine","area":"search","priority":"explore","status":"planned","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"Search completion and cancellation share the active request. Check late completion."}
 ```
 
-After investigation record a new event with the observed disposition. For a timing defect, include a `diagnosis` with the first incorrect decision, a reproduced failure and a passing control on this revision. Cite distinct, normalized artifact paths relative to the retained evidence root. Use the event key `case` for this example.
+After investigation record the observed disposition. For timing defects, give the cause and supporting observations or references in `diagnosis`. Choose the evidence and assess its sufficiency. Use the event key `case` for this example.
 
 ```json
 {
@@ -124,8 +124,7 @@ After investigation record a new event with the observed disposition. For a timi
   "priority":"normal","status":"candidate","impact":"high","confidence":"high","cost":"medium",
   "revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"01-reader/evidence/report.md",
   "diagnosis":{
-    "trace":{"outcome":"reproduced","artifact":"01-reader/evidence/late.log","observed":"Completion after cancellation restored stale rows."},
-    "control":{"outcome":"passed","artifact":"01-reader/evidence/early.log","observed":"Completion before cancellation left the same fixture empty after cancel."},
+    "evidence":"01-reader/evidence/replay.log shows stale rows only when completion follows cancellation.",
     "cause":"Cancellation leaves the request generation valid, so the completion guard accepts the canceled request."
   }
 }
@@ -139,7 +138,7 @@ After investigation record a new event with the observed disposition. For a timi
 | `blocked`, `deferred` | Missing prerequisite or insufficient time. Record the reason and resumption condition. | None |
 | `improved` | Link the accepted `verification` event key and include the evidence reference. See below. | `improved` |
 
-Run `"$leader" plan "$run"` after [stack inspection](#stack-inspection) and before dispatch. The local plan reads the journal without calling GitHub or assigning workers. Only the latest disposition of each item is queued. Rank serious stack regressions (`regression`), confirmed high-impact failures (`critical`), high-value questions (`explore`), ordinary changes (`normal`) and diminishing returns (`marginal`) in that order. For peers, supply `impact`, `confidence` in the evidence and total `cost` including verification. Use `low`, `medium` or `high` for each. Omitted ratings default to `medium`. The plan prefers higher impact, higher confidence and lower cost, in that order. Ties favor modes and areas least recently improved, then those with fewer candidates and improvements. The original item order breaks exact ties. Check safety and feasibility and record the choice and best alternative in a `phase` event.
+Use `"$leader" plan "$run"` to inspect eligible work. The queue shows the latest disposition of each item in order of first appearance. Choose based on user intent, expected impact, evidence and available resources. Priority labels are `regression`, `critical`, `explore`, `normal` and `marginal`. Optional `impact`, `confidence` and `cost` ratings take `low`, `medium` or `high`. Record the rationale when a tradeoff matters.
 
 - `tip` is the last recorded base or PR head. For `needs_recheck`, revalidate at the confirmed tip and record fresh evidence before selection.
 - `holds` lists regression items and blocking review tokens. Only their repairs can be queued. An unlinked blocking token pauses dispatch. A lowered priority, deferral or blockage preserves the hold. Release a regression with a verified, published improvement or a `no_change` event with `resolution` set to `disproved`, current tip `revision` and concrete `evidence`. Resolve review tokens separately. `gaps` retains blocked and deferred work.
@@ -148,7 +147,7 @@ Run `"$leader" plan "$run"` after [stack inspection](#stack-inspection) and befo
 
 ## Independent verification
 
-Before implementation register the decision as a `checklist`. On the first checklist set `timing_sensitive` to a boolean. For timing defects, review the [diagnosis](execution.md#timing-diagnosis) and set `confirmed_diagnosis` to the exact current candidate event key. For other work use `false` and omit the diagnosis and confirmation. Map each required case to a verifier task key. Use `checks` to carry a finding's trigger, expected outcome and verification method into the briefs. Omit details already clear from the assignment. Writers see the full case list. Verifiers see their own cases. For cases added after dispatch, tell affected workers what changed. Include `requirements` for the case-specific platform, fixture and artifact names. Later checklists may add cases only. Omit both timing fields on additions.
+Before implementation register the decision as a `checklist`. On the first checklist set `timing_sensitive` to a boolean. For timing defects, review the [diagnosis](execution.md#timing-diagnosis) and set `confirmed_diagnosis` to the exact current candidate event key. For other work use `false` and omit the diagnosis and confirmation. Map each required case to a verifier task key. Optionally use `checks` to carry a finding's trigger, expected outcome and verification method into the briefs. Omit details already clear from the assignment. Writers see the full case list. Verifiers see their own cases. For cases added after dispatch, tell affected workers what changed. Include `requirements` for the case-specific platform, fixture and artifact names. Add cases to the current version without repeating timing fields. A replacement candidate before writer dispatch needs a fresh checklist.
 
 ```json
 {"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","timing_sensitive":true,"confirmed_diagnosis":"case","cases":{"cancel":"02-reader"},"checks":{"cancel":"Cancel a search before its reply arrives. Replay both orders and check that stale results stay hidden."},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
@@ -170,9 +169,9 @@ For a contradiction, save `evidence` or `finding` with its `item`, `verdict` and
 
 No writer in the cycle may verify. After comparing the actual reports against the frozen diff and acceptance criteria, record one passing `verification` before publication. Reference the integration writer and verifier by their task event keys. The candidate opportunity must still reference the current parent. Use a new cycle if an accepted tree needs changes. Reopening an item invalidates its previous proof for further acceptance and review resolution.
 
-Review [app evidence](product-evidence.md#exercise-the-running-app) first. Include one `app_checks` entry for each affected operation and platform on the verified tree. Use `web`, `desktop`, `simulator` or `device`. Record `data` as `real`, `sanitized` or `synthetic`. Synthetic inputs require a nonempty `reason`. The leader checks the report structure on submission. Inspect the underlying evidence personally and compare the observation with the expected result.
+Review [operation evidence](product-evidence.md#exercise-the-running-app) first. Include one `app_checks` entry for each affected operation and platform on the verified tree. Use `web`, `desktop`, `simulator` or `device` for affected app paths. For `api`, `cli`, `library`, `service`, `build` or `test`, give a `reason` explaining why that entry point is representative. Record `data` as `real`, `sanitized` or `synthetic`. Synthetic inputs require a nonempty `reason`. The leader checks the report structure on submission. Inspect the underlying evidence personally and compare the observation with the expected result.
 
-In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. A true verdict requires a `comparison` with absolute paths on the authorized publishing host, approved digests and the medium `screenshots` or `recordings`. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
+In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. For an observable non-GUI change, describe the before and after behavior. An observable GUI change requires a `comparison` with absolute paths on the authorized publishing host, approved digests and the medium `screenshots` or `recordings`. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
 
 Only a reviewed prose-only diff may replace `app_checks` with `"prose_only":["README.md","docs/setup.rst"]`. List every changed path relative to the repository root. The leader reads the Git diff between the recorded parent and candidate tree, including deletions and both sides of renames. It accepts only regular, non-executable `.md` and `.rst` paths. Check the content manually. Run the app checks for executable examples, generated inputs or any change that affects the app, even inside a document.
 
@@ -209,19 +208,19 @@ The leader checks the repository, PR number, recorded head and rendered comparis
 
 ## Stack inspection
 
-For user-perceptible changes the leader reads the GitHub-rendered PR body. Include visible **Before** and **After** labels. Embed screenshots as images or publish recordings as links or video elements. Match the exact approved URLs, including query parameters. Hidden comments and code samples do not count. Manually confirm that reviewers can open both artifacts and see the intended comparison.
+For paired media the leader reads the GitHub-rendered PR body. Use **Before** and **After** as standalone labels or prefix each caption with the label and a colon. Embed screenshots as images or publish recordings as links or video elements. Match the exact approved URLs, including query parameters. Hidden comments and code samples do not count. Manually confirm that reviewers can open both artifacts and see the intended comparison.
 
 Run `"$leader" check-stack "$run"` before selecting work, after recording a publication and at wrap-up. It uses read-only `gh` calls against the explicit host and repository. Compare the original target's live SHA with the tested base, review each parent and tree, and inspect the reported checks and review URLs. An empty check list or pending check is inconclusive. Target movement under an open stack requires the [upstream assessment](../SKILL.md#github-pr-stack). This inspection does not apply patches, grant approval or change GitHub.
 
 Each PR's `checks` list retains one entry per GitHub check run or status context, including repeated names. Read `name`, `status` and `url` together. The status uses the conclusion when available. Missing names and links are null.
 
-GitHub check results are observations. They do not enter `errors` or `blocking`. Continue dispatch and publication while CI runs, even if a job failed or was canceled. Do not poll for completion, request a retry to unblock work or mark a review as blocking solely on a CI status. A versioned `failure_token` can link a confirmed product regression to a repair. Keep all local verification, review and stack integrity requirements.
+GitHub check results are observations. They do not enter `errors` or `blocking`. Assess whether to investigate, wait or continue based on risk, time and user instructions. A versioned `failure_token` can link a confirmed regression to its repair. Preserve verification, review and stack integrity checks.
 
 An upstream move with an active stack requires a new [comparison](execution.md#checkout). The agent assesses affected contracts and test results. To continue, record `kind` as `upstream`, plus `cycle`, exact `base`, `tip`, `upstream`, `merged_tree`, `conflict` set to false, `decision` set to `continue` and the supporting `evidence`. A `hold` decision keeps publication paused. The comparison applies only to that revision tuple.
 
 A nonzero exit requires attention. Inspect stderr on API failures. For each new or edited issue comment, review or inline comment, read the actual thread. Record a `triage` event with its exact `token`, `decision` and rationale. Choose `blocking` for a serious unresolved risk, `deferred` for independent follow-up, `dismissed` for a disproved concern or `addressed` with verification evidence. For `blocking`, include the repair opportunity's `item`. If the risk was recorded first, repeat `blocking` with the same token and the item once identified. A blocking token cannot be redirected or deferred. Clear it using `addressed` with the linked repair's published `verification` key, or `dismissed` with current tip `revision` and disproof `evidence`. Resolve identity drift before any further publication.
 
-Use `refresh` only without an active stack. For `resume`, first establish inclusion, a tested baseline and the active `authorization` event key with the `resume` action. Check open dependencies and the actual merge with [upstream](execution.md#checkout). Recording the event checks live PR states, deletion of the merged tip branch, the current target SHA and outstanding blockers. An identical retry reuses the recorded event. Always run a fresh stack inspection before dispatch.
+Use `refresh` only without an active stack. For `resume`, first establish inclusion, a tested baseline and the active `authorization` event key with the `resume` action. Check open dependencies and the actual merge with [upstream](execution.md#checkout). Recording the event checks live PR states, open dependencies on the merged tip branch, the current target SHA and outstanding blockers. An identical retry reuses the recorded event. Always run a fresh stack inspection before dispatch.
 
 ## VM tasks
 
@@ -288,5 +287,5 @@ Read the saved entry by key under `events`. Record the final reflection before t
 
 - Progress is local and read-only. It includes lifecycle times, holds and affected PRs, current proof keys, historical coverage, open obligations, unpublished stages, next inspection targets and the last saved stack observation. A later journal event marks the snapshot stale. Always check the timestamp.
 - Supply live `run_id`, `repo_id`, `head`, `upstream`, `lock_owner`, `last_event`, `dirty`, the active branch-to-SHA map `refs` and a `workers` list of objects with `vm`, `agent` and `pane`. Reconcile differences and uncertain writes against the actual checkout, transcript and service readbacks. Verify VM tools separately.
-- Review the final saved `stack.prs` once. For each observed head, compare `check_status`, raw `checks`, `required` and `missing_checks`. Inspect failure details as needed. Report confirmed failures separately from checks still pending, missing, canceled or otherwise inconclusive. Attribute a delay to runner capacity only with supporting evidence such as a job annotation. Give the affected PR, check and remaining risk. Finish without waiting or retrying. A successful `finish` exit says nothing about CI success.
+- Review the final saved `stack.prs` once. For each observed head, compare `check_status`, raw `checks`, `required` and `missing_checks`. Inspect failure details as needed. Report confirmed failures separately from checks still pending, missing, canceled or otherwise inconclusive. Attribute a delay to runner capacity only with supporting evidence such as a job annotation. Give the affected PR, check and remaining risk. A successful `finish` exit says nothing about CI success.
 - Check the saved branch order, comparison links, pending requests, gaps and any missing or stale observations. An outstanding worker, open discovery interval or uncertain operation prevents a release record. Inspect the final checkout and [unlock](execution.md#checkout) only when reconciled. The leader reports the stop reason and remaining risks.

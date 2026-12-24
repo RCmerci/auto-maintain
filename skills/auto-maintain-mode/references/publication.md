@@ -14,7 +14,7 @@ Use `vm` for the commit actor. Include the observed Git committer name in `commi
 
 ## One operation
 
-1. Register the [independent proof](run-tools.md#independent-verification) including the audited diff and approved media. Confirm the live stack and release unrelated tasks. Review the request and check that the authorization still applies.
+1. Register the [independent proof](run-tools.md#independent-verification) including the audited diff and approved media. Confirm the live stack and exclusive publication access. Track pending cleanup for exited read-only tasks through closeout. Review the request and check that the authorization still applies.
 2. On the leader, run `"$leader" permit "$run" 02 < request.json > permit.json`. The leader binds the request to the current parent, branch, proof, tools and deadline and saves an outstanding intent. Inspect the output. Keep the handoff private.
 3. Immediately on the named host, execute `"$tools/publish.py" --apply < permit.json > receipt.json`. The fingerprint detects accidental changes. It is not a signature. An offline host cannot observe a later revocation. Discard any outstanding copy on a change of authority, evidence, scope or stack. The handoff expires after two minutes or at the run deadline, whichever comes first.
 4. Review the result, return the exact receipt privately and record it on the leader with `"$leader" record-receipt "$run" < receipt.json`. Use the same key and data if acknowledgement is lost.
@@ -39,7 +39,7 @@ Check the rendered result and reviewer access before accepting it. After approva
 
 Keep reviewed images and recordings outside every Git repository. Never create an evidence branch. Only the authorized publishing host may attach the approved files to the PR description. Stage private copies on that host and verify their digests. Check [gh pr create](https://cli.github.com/manual/gh_pr_create) and [gh pr edit](https://cli.github.com/manual/gh_pr_edit) separately for `--attach` support. Missing capability stops that action.
 
-Use a `media` map from `before` and `after` to objects with absolute `path` and `sha256` from the reviewed comparison. Use distinct paths and bytes. The executor copies them into a private temporary directory with the slot name and lowercase suffix. Use each relative path once in the approved body. For example, the description of a stable change may contain these lines.
+Use a `media` map from `before` and `after` to objects with absolute `path` and `sha256` from the reviewed comparison. Use distinct paths and bytes. The executor copies them into a private temporary directory with the slot name and lowercase suffix. Use each relative path once under an explicit slot heading in the approved body. For example, the description of a stable change may contain these lines.
 
 ```markdown
 ### Before

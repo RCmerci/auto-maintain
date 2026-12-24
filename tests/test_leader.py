@@ -97,22 +97,20 @@ class LeaderTest(unittest.TestCase):
         self.assertEqual((self.run / "run.json").read_bytes(), snapshot)
         self.opportunity("probe", "cancel", "bugfix", "search", "explore", "planned", cycle="02")
         self.record("skip", "phase", cycle="02", phase="deferred", steer="second",
-                    reason="Out of order", success=False)
+                    reason="The newer request needs a device that is unavailable.")
+        self.assertEqual([s["key"] for s in self.plan()["pending_steers"]], ["request"])
         for _ in range(2):
             self.record("dispatch", "phase", cycle="02", phase="selected", steer="request", item="cancel")
-        self.assertEqual([s["key"] for s in self.plan()["pending_steers"]], ["second"])
         self.record("repeat", "phase", cycle="03", phase="selected", steer="request",
                     item="cancel", success=False)
-        self.record("later", "phase", cycle="03", phase="deferred", steer="second",
-                    reason="The benchmark cannot finish before wrap-up.")
         self.assertEqual(self.plan()["pending_steers"], [])
 
-    def test_steering_respects_cycle_boundaries_and_holds(self):
+    def test_steering_respects_receipt_time_and_holds(self):
         self.record("empty", "steer", prompt="  ", success=False)
         self.record("request", "steer", prompt="Check cancellation.")
         self.opportunity("probe", "cancel", "bugfix", "search", "explore", "planned")
         selection = dict(phase="selected", steer="request", item="cancel")
-        self.record("early", "phase", **selection, success=False)
+        self.record("early", "phase", cycle="00", **selection, success=False)
         self.record("hold", "triage", token="review", decision="blocking")
         self.record("blocked", "phase", cycle="02", **selection, success=False)
         self.assertEqual(self.plan()["pending_steers"][0]["key"], "request")
@@ -229,6 +227,16 @@ class LeaderTest(unittest.TestCase):
             self.verify_item("query", app_checks=checks, success=False)
         self.verify_item("query", app_checks=[APP_CHECK, dict(APP_CHECK, platform="simulator",
                          data="synthetic", reason="No real record triggers the boundary")])
+
+    def test_non_gui_checks_require_rationale_and_preserve_mixed_app_obligations(self):
+        self.opportunity("idea", "query", "testing", "search", "normal", "candidate")
+        checks = [dict(APP_CHECK, platform=kind, reason="Only this entry point consumes the changed output.")
+                  for kind in ("cli", "api", "service", "library", "build", "test")]
+        for invalid in ([dict(checks[0], reason=" ")], [dict(checks[0], evidence="")],
+                        [dict(checks[0], verdict="fail")], [*checks, APP_CHECK], None):
+            self.verify_item("query", user_perceptible=True, app_checks=invalid, success=False)
+        self.verify_item("query", user_perceptible=True, app_checks=checks)
+        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
 
     def test_user_perceptible_fix_requires_paired_app_media(self):
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
@@ -421,32 +429,15 @@ class LeaderTest(unittest.TestCase):
         self.assertEqual(self.plan()["budget"]["remaining_seconds"], 0)
         self.assertEqual(self.plan()["budget"]["used_seconds"], 840)
 
-    def test_same_priority_promotes_value_and_underrepresented_work(self):
-        for i in range(4):
-            self.opportunity("bug"+str(i), "b"+str(i), "bugfix", "export", "normal", "candidate")
-        self.opportunity("late", "sync", "state-machine", "worker", "normal", "candidate")
-        self.assertEqual(self.plan()["queue"][0]["item"], "sync")
-        for rating in [dict(impact="high"), dict(confidence="high"), dict(cost="low")]:
-            self.opportunity("win"+next(iter(rating)), "b1", "bugfix", "export",
-                             "normal", "candidate", **rating)
-            self.assertEqual(self.plan()["queue"][0]["item"], "b1")
-        self.opportunity("invalid", "sync", "state-machine", "worker", "normal", "candidate",
+    def test_plan_reports_ratings_and_reclassification_without_ranking(self):
+        self.opportunity("early", "cache", "performance", "startup", "normal", "candidate")
+        self.opportunity("late", "tap", "bugfix", "editor", "critical", "candidate", impact="high")
+        self.opportunity("revise", "cache", "reliability", "sync", "normal", "candidate")
+        cache, tap = self.plan()["queue"]
+        self.assertEqual((cache["item"], cache["mode"], cache["area"]), ("cache", "reliability", "sync"))
+        self.assertEqual((tap["priority"], tap["impact"]), ("critical", "high"))
+        self.opportunity("invalid", "tap", "bugfix", "editor", "normal", "candidate",
                          cost="free", success=False)
-
-    def test_recent_improvements_break_ties_without_overriding_impact(self):
-        item = ("first", "bugfix", "editor", "normal")
-        self.opportunity("candidate", *item, "candidate")
-        self.verify_item("first")
-        self.opportunity("done", *item, "improved", verification="proof")
-        self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
-        for key, mode, area in [("bug", "bugfix", "editor"), ("same", "performance", "editor"),
-                                ("fresh", "performance", "search"), ("also", "performance", "import")]:
-            self.opportunity(key, key, mode, area, "normal", "candidate", revision=HEAD, cycle="02")
-        self.assertEqual([x["item"] for x in self.plan()["queue"]],
-                         ["fresh", "also", "same", "bug"])
-        self.opportunity("urgent", "bug", "bugfix", "editor", "normal", "candidate",
-                         revision=HEAD, cycle="02", impact="high")
-        self.assertEqual(self.plan()["queue"][0]["item"], "bug")
 
     def test_cycle_notes_survive_replay_and_closeout(self):
         note = dict(title="Verification", lines=["Replayed #123", "No stale results"])
@@ -473,7 +464,7 @@ class LeaderTest(unittest.TestCase):
         self.opportunity("perf", "three", "performance", "search", "explore", "planned")
         self.opportunity("small", "four", "simplify", "export", "marginal", "candidate")
         plan = self.plan()
-        self.assertEqual([x["item"] for x in plan["queue"]], ["two", "three", "one", "four"])
+        self.assertEqual([x["item"] for x in plan["queue"]], ["one", "two", "three", "four"])
         self.assertEqual(plan["modes"]["performance"], "unexplored")
         self.assertEqual(plan["areas"]["export"]["bugfix"], "investigated")
         self.assertEqual(plan["modes"]["docs"], "unexplored")
@@ -500,7 +491,7 @@ class LeaderTest(unittest.TestCase):
     def test_serious_regression_preempts_other_investigations(self):
         self.opportunity("perf", "query", "performance", "search", "explore", "planned")
         self.opportunity("loss", "lost", "reliability", "save", "critical", "candidate")
-        self.assertEqual(self.plan()["queue"][0]["item"], "lost")
+        self.assertEqual([x["item"] for x in self.plan()["queue"]], ["query", "lost"])
         self.opportunity("reg", "broken", "bugfix", "sync", "regression", "candidate")
         self.assertEqual([x["item"] for x in self.plan()["queue"]], ["broken"])
         self.opportunity("stop", "broken", "bugfix", "sync", "regression", "blocked")
@@ -511,7 +502,6 @@ class LeaderTest(unittest.TestCase):
         self.opportunity("ask", "query", "performance", "search", "explore", "planned")
         for key, mode, priority, status, proof in [
             ("unknown", "speed", "normal", "candidate", "trace"),
-            ("relabel", "bugfix", "normal", "candidate", "trace"),
             ("empty", "performance", "explore", "no_change", ""),
             ("guess", "performance", "critical", "planned", "guess"),
         ]:
@@ -596,7 +586,6 @@ else:
         fixture[refs] = [{"ref":"refs/heads/auto-maintain/demo/01"}]
         check(False)
         self.record("resume", "resume", success=False, **resume)
-        fixture[refs] = []
         fixture["repos/a/b/pulls?state=open"] = [[]]
         check(False)
         self.record("resume", "resume", success=False, **resume)
@@ -971,6 +960,16 @@ else:
         self.assertIsNone(facts["release"])
         self.assertIn("pending", facts["pending_writes"])
 
+    def test_comparison_slots_ignore_prose_in_captions(self):
+        fixture, _, links = self.stack_fixture("screenshots")
+        before, after = links["before_url"], links["after_url"]
+        body = (f'<h3>Before: after reopening</h3><p>After a restart the draft disappeared.</p>'
+                f'<img src="{before}"><h3>After: before closing</h3><img src="{after}">')
+        for html in (body, body.replace("Before:", "After:"), body.replace("Before: after reopening", "Try before restart")):
+            fixture["repos/a/b/pulls/7"]["body_html"] = html
+            (self.root / "fixture").write_text(json.dumps(fixture))
+            self.call("check-stack", self.run, success=html == body)
+
     def test_media_must_be_in_the_named_cell_or_section(self):
         fixture, _, links = self.stack_fixture("screenshots")
         before, after = links["before_url"], links["after_url"]
@@ -1019,8 +1018,7 @@ else:
 
     def test_manual_writer_cannot_reuse_a_diagnosis_after_parent_change(self):
         diagnosis = dict(
-            trace=dict(outcome="reproduced", artifact="reader/late.log", observed="Stale result returned"),
-            control=dict(outcome="passed", artifact="reader/early.log", observed="List stayed empty"),
+            evidence="Replay log shows a stale result returned after cancellation",
             cause="Cancellation left the old generation valid",
         )
         self.opportunity("initial", "q", "bugfix", "search", "normal", "candidate", diagnosis=diagnosis)

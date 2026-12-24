@@ -20,14 +20,14 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 ## Verify
 
-- Compare model actions and atomicity with current code. Use drift analysis from `$maintain-formal-verification-skill` for existing checks. Distinguish model drift from product defects.
+- When using a model, compare its actions and atomicity with current code. Use drift analysis from `$maintain-formal-verification-skill` for existing checks. Distinguish model drift from product defects.
 - Replay counterexamples against the implementation. Check the original failure and neighboring legal paths after a repair. State explored bounds and untested orders.
 
 ## Evidence
 
-Use `verification.py run` with the assigned model, configuration, bounds and result fields. Interpret the trace against the implementation and explain which interleavings were explored.
+For a model check, use `verification.py run` with the assigned model, configuration, bounds and result fields. Interpret the trace against the implementation and explain which interleavings were explored.
 
-Return a Mermaid state diagram with events and guards, the shortest observed violating path if any, and expected versus actual states and effects. Include runnable reproduction steps and model limits. For a repair, also supply your side of the product replay. Capture visible symptoms with matched screenshots or real-time clips.
+Report the relevant events, guards, expected and actual effects, reproduction steps and limits. Include a short violating path if found. Diagram the states when useful. For a repair, also supply your side of the product replay. Capture visible app symptoms with matched screenshots or real-time clips.
 
 ## Skip when
 
