@@ -260,9 +260,14 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.record("more", "checklist", item="tap", parent=self.base,
                     cases={"reopen": "second"}, checks={"reopen": other})
         writer = self.worker_call("brief", phase="implement", mode="bugfix", item="tap", paths=["src"])["brief"]
+        self.assertIn("targeted self-checks", writer)
         self.assertIn(checks["tap"], writer)
         self.assertIn(other, writer)
         reader = self.worker_call("brief", phase="verify", task="reader", mode="bugfix", item="tap")["brief"]
+        self.assertNotIn("targeted self-checks", reader)
+        self.assertIn("frozen tree", reader)
+        self.assertIn("digest", reader)
+        self.assertIn("blocking findings", reader)
         self.assertIn(checks["tap"], reader)
         self.assertNotIn(other, reader)
 

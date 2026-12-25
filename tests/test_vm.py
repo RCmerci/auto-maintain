@@ -103,6 +103,22 @@ printf '%s\\n' "$@"
         (cache / "escape").symlink_to(self.run_dir)
         self.vm("cache-key", cache, success=False, data=inputs)
 
+    def test_verifiers_can_use_private_copies_of_one_frozen_build(self):
+        build = self.run_dir / "frozen-build"
+        build.mkdir()
+        (build / "app").write_bytes(b"candidate")
+        inputs = dict(source="a" * 40, lock="packages", toolchain="cc", platform="arm64", configuration="debug")
+        key = json.loads(self.vm("cache-key", build, data=inputs))["key"]
+        second = Path(self.vm("scratch-manager", "create", self.run_dir, "02-recovery"))
+        for field in inputs:
+            self.vm("scratch-manager", "seed", second, build, key, "app",
+                    data={**inputs, field: "changed"}, success=False)
+        for task in (self.task, second):
+            self.vm("scratch-manager", "seed", task, build, key, "app", data=inputs)
+        (self.task / "work/app/app").write_bytes(b"local changes")
+        self.assertEqual((second / "work/app/app").read_bytes(), b"candidate")
+        self.assertEqual((build / "app").read_bytes(), b"candidate")
+
     def test_replays_report_failed_command_and_source_drift(self):
         repo = self.task / "work/checkout"
 

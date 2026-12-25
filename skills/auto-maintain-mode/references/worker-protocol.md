@@ -13,13 +13,21 @@ The leader reads this file and sends the relevant instructions in the kickoff. W
 Choose expertise by task. A testing specialist can verify a repair made by a bugfix specialist. During [discovery](discovery.md), assign each investigator one mode, one area and a question that can be answered without editing product code. Multiple modes may investigate the same revision in parallel with private fixtures and separate outputs. Return evidence, limits, open questions and any viable candidates to the leader. No investigator selects the next mode or starts a repair.
 
 Investigators may return multiple findings. Select one logical change per implementation cycle. If a change could ship or be reverted independently without weakening the selected outcome, give it its own cycle even when the mode matches.
-Start fresh for each task. Release investigators after reviewing their evidence. Skip investigation only with current evidence for the same baseline. Give the integration owner the [candidate tree protocol](candidate-tree.md) and each verifier the materialization and identity checks.
+Use a fresh worker identity for each task. Release investigators after reviewing their evidence. Skip investigation only with current evidence for the same baseline. Give the integration owner the [candidate tree protocol](candidate-tree.md). Tell each verifier where to find the frozen source or the approved build and how to verify its identity.
 
 ## Scope experiments explicitly
 
 Read-only covers product logic in disposable copies as well as the integration checkout. Investigators may create fixtures and external probes. Verifiers may run independent probes. Diagnostic logging or test-only instrumentation requires explicit paths and permission in the brief, a separate disposable copy and a separate report. No instrumented result counts as the unmodified Before or After.
 
 If a hypothesis needs a product edit, stop and return the proposed experiment to the leader for a scoped implementer. For testing work, a verifier may use a specifically assigned disposable mutant as a negative control. Record its exact mutation and expected failure separately. Never repair a candidate during verification.
+
+## Choose verification work
+
+Review scope and risk after freeze. When a cheap check could rule out the candidate, consider running it before expensive setup. Overlap independent review and runtime checks when early feedback is worth the cost. One verifier can cover several scenarios on the same build. Split them when expertise, isolation or independent observations justify it.
+
+Assign project-required regressions to a suitable verifier. A shared run can cover several cases if its inputs and coverage match. Repeat a check for a reason, such as changed inputs, noisy results or an explicit project requirement. Writer checks guide the review. They cannot certify the candidate.
+
+When a blocking finding arrives, ask what remaining work could change the diagnosis or the next repair. Continue useful probes, narrow the investigation or skip redundant launches. For active tasks, coordinate a safe stop at a checkpoint and follow [worker closeout](execution.md#worker-lifecycle). Preserve findings, incomplete cases and cleanup obligations. A rejected candidate needs no passing checklist. Never drop a required case to accept it.
 
 ## Compose the brief
 
@@ -46,11 +54,11 @@ A specialist's Evidence section describes the completed cycle. Copy only the app
 | Owner | Deliverable |
 | --- | --- |
 | Investigator | **Before** on the recorded parent SHA. Exercise the affected interface and retain safe reproduction steps and any required captures. Report scope, reproduction, expected and observed behavior, impact, proposed improvement, risk, cost, and verification method. For a coverage gap, include the producer trace or public contract. If nothing qualifies, report coverage and limits. |
-| Implementer | Check relevant cases within scope before handoff. Report results or gaps by case, changed paths, artifacts and remaining risks. Local results cannot substitute for independent verification. |
-| Verifier | **After** on the frozen candidate. Own the detailed review of assigned behavior. Divide source review and workflow checks as needed. Independently exercise the assigned interface. Build and run the app for affected app paths. Check visible results and side effects. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
+| Implementer | Choose local checks for the change. Report what ran, gaps, changed paths, reusable inputs and remaining risks. Local results cannot substitute for independent verification. |
+| Verifier | **After** on the frozen candidate. Own the detailed review of assigned behavior. Divide source review and workflow checks as needed. Independently exercise the assigned interface. For app paths, run a [verified build](candidate-tree.md#reuse-a-build) on private state. Check visible results and side effects. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
 | Leader | Match Before and After to the same scenario and revision pair. Review scope and risk against the diff, results and any required app captures. Inspect implementation details where risk or conflicting evidence warrants it. Reject gaps and discrepancies. Check that the verifier did not write any part of the change. Record [independent verification](run-tools.md#independent-verification) and the comparison in the local journal. Pass only approved evidence to the publisher. |
 
-If investigation was skipped, reuse a matching baseline or assign a read-only baseline worker before edits. Keep executable regression recipes and their input hashes in retained evidence. The verifier runs applicable earlier recipes on the current frozen tree and records any changed assumption, drift or omission. Missing required evidence blocks acceptance. A changed parent requires a new baseline. A changed candidate requires a fresh verifier and new After evidence.
+If investigation was skipped, reuse a matching baseline or assign a read-only baseline worker before edits. Keep executable regression recipes and their input hashes in retained evidence. The assigned verifier runs applicable earlier recipes on the current frozen tree and records any changed assumption, drift or omission. Missing required evidence blocks acceptance. A changed parent requires a new baseline. A changed candidate requires a fresh verifier and new After evidence.
 
 ## Stop conditions
 

@@ -15,19 +15,27 @@ Run [operations.py audit](execution.md#checkout). The leader reviews the entire 
 
 ## Materialize for the fresh verifier
 
-Use a fresh, empty `git clone --no-checkout` in disposable work with the same object format and HEAD at the parent. Set `pack` to the absolute path of the private pack. Build from the materialized files. A build that fetches HEAD alone tests the parent.
+When a check needs source files or a new build, use a fresh, empty `git clone --no-checkout` in disposable work with the same object format and HEAD at the parent. Set `pack` to the absolute path of the private pack. Build from the materialized files. A build that fetches HEAD alone tests the parent.
 
 ```sh
 set -eu
 "$verify" materialize "$parent" "$candidate" "$pack"
 ```
 
-Resolve required submodule and large-file payloads at their pinned revisions. Keep outputs outside the checkout. Exercise the affected interface from this tree. For changes affecting an app, build and [exercise the running app](product-evidence.md#exercise-the-running-app). Record the actual build identity and observations. Run the assigned checks and [prior regression recipes](run-tools.md#regression-replays). After testing, confirm HEAD, index tree, working files, submodules and absence of unexpected untracked files.
+Resolve required submodule and large-file payloads at their pinned revisions. Keep outputs outside the checkout. Exercise the affected interface from this tree. For changes affecting an app, [exercise the running app](product-evidence.md#exercise-the-running-app). Record the actual build identity and observations. Run the assigned checks and [prior regression recipes](run-tools.md#regression-replays). After testing, confirm HEAD, index tree, working files, submodules and absence of unexpected untracked files.
 
 ```sh
 set -eu
 "$verify" check "$parent" "$candidate"
 ```
+
+## Reuse a build
+
+For the same frozen tree, a verifier can use an existing build instead of cloning and compiling again. Prefer this for another scenario on the same app. Rebuild if the build process itself is under test, the project requires it, or provenance is uncertain.
+
+- Have an independent verifier establish the link between the frozen source and the output. Record the tree, relevant dependency and toolchain fingerprints, target, configuration, build command and output digest in retained evidence. A writer's claim or a matching filename alone cannot establish this link.
+- Give consumers the approved build reference and digest. Each verifier checks those inputs against its assignment, verifies the actual bytes and confirms the running build identity. For eligible directories use [private copies](run-tools.md#vm-tasks). Keep mutable caches, simulator state, databases and fixtures separate. Reset any shared test device between uses.
+- Reuse only what still matches. A changed fixture may require a new replay on the same binary. Changed source or build inputs require a new build. Each verifier records its own observations. Report a mismatch before relying on the output.
 
 Report the observed tree, parent SHA and evidence. Never change the integration checkout. A changed candidate requires a new freeze and fresh verifier. Parent drift requires a new baseline.
 

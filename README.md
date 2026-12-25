@@ -57,6 +57,8 @@ The leader reconciles requests with the user's latest intent, dependencies and m
 
 Use [leader.py plan](skills/auto-maintain-mode/references/run-tools.md#opportunities-and-coverage) to inspect the current queue, discovery time remaining, blocking reviews, unpublished improvements and coverage by mode and area. The leader chooses what to pursue and which specialist fits each task. A testing specialist can verify a bugfix.
 
+The writer chooses focused checks. The leader [allocates verification work](skills/auto-maintain-mode/references/worker-protocol.md#choose-verification-work) according to risk and project requirements. Independent verifiers can [reuse a verified build](skills/auto-maintain-mode/references/candidate-tree.md#reuse-a-build) with separate test state. A blocking finding prompts the leader to decide which remaining checks still help.
+
 ## Operation and recovery
 
 For timing-dependent issues, [confirm the cause](skills/auto-maintain-mode/references/execution.md#timing-diagnosis) using evidence that explains the failure. The leader decides whether a CI result warrants waiting, investigating or continuing independent work. Report failures and incomplete checks at wrap-up.

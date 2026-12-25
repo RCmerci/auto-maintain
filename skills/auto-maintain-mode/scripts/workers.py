@@ -90,7 +90,16 @@ def brief(state, spec):
                 detail = plan["checks"].get(case)
                 lines.append(f"Case {case}" + (f": {detail}" if detail else ""))
         if role == "implement":
-            lines.append("Self-check relevant cases within scope. Report results or gaps by case before handoff.")
+            lines.append(
+                "Choose targeted self-checks for the risks. Honor project requirements. "
+                "Report what ran, gaps and reusable inputs."
+            )
+        else:
+            lines.append(
+                "Independently check assigned cases. Reuse a build only after verifying its frozen tree, "
+                "inputs and digest. Isolate mutable state. Report blocking findings promptly so the leader "
+                "can reassess remaining work."
+            )
     if spec.get("app"):
         lines.extend(
             [
