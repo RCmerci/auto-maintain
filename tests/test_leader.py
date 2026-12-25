@@ -1198,3 +1198,70 @@ else:
             return json.loads(self.call("check-stack", self.run))["prs"][0]["failure_token"]
 
         self.assertNotEqual(token("lint"), token("build"))
+
+    def test_stack_limits_concurrency_and_preserves_review_order(self):
+        from threading import Barrier, Event, Lock
+        from unittest.mock import patch
+
+        with patch.object(sys, "path", [str(LEADER.parent), *sys.path]):
+            import stack
+            from run_state import RunState
+
+        state = RunState(dict(context=self.context, events={}, timestamps={}))
+        responses = {"repos/a/b": {"id": 42}, "repos/a/b/git/ref/heads/main": {"object": {"sha": BASE}}}
+        base, parent = "main", BASE
+        numbers = [9, 7, 5, 3, 1]
+        for number in numbers:
+            cycle = str(number)
+            branch, head = state.branch(cycle), str(number) * 40
+            state.active.append(cycle)
+            state.prs[cycle] = dict(number=number, base=base, head=head, parent=parent, tree=TREE)
+            responses[cycle] = dict(number=number, baseRefName=base, baseRefOid=parent, headRefName=branch,
+                                    headRefOid=head, state="OPEN", isDraft=False, isCrossRepository=False,
+                                    mergeable="MERGEABLE", statusCheckRollup=[])
+            responses["repos/a/b/git/commits/" + head] = dict(tree={"sha": TREE}, parents=[{"sha": parent}])
+            responses[f"repos/a/b/pulls/{number}/comments"] = [[]]
+            responses[f"repos/a/b/issues/{number}/comments"] = [[]]
+            reviews = [dict(id=number, html_url="review")] if number in (9, 3) else []
+            responses[f"repos/a/b/pulls/{number}/reviews"] = [reviews]
+            base, parent = branch, head
+
+        lock, release = Lock(), Event()
+        first_batch = Barrier(4, timeout=3)
+        active = peak = 0
+        calls = []
+
+        def query(*args):
+            nonlocal active, peak
+            key = args[3] if args[1] == "pr" else args[4]
+            with lock:
+                calls.append(key)
+                active += 1
+                peak = max(peak, active)
+            try:
+                if key in ("9", "7", "5", "3"):
+                    first_batch.wait()
+                if key in ("9", "7", "5"):
+                    self.assertTrue(release.wait(3), "Fourth PR could not finish concurrently")
+                if key == "repos/a/b/pulls/3/reviews":
+                    release.set()
+                response = responses[key]
+                if isinstance(response, Exception):
+                    raise response
+                return response
+            finally:
+                with lock:
+                    active -= 1
+
+        with patch.object(stack, "output", query):
+            report = stack.inspect_stack(state)
+            self.assertEqual(peak, 4)
+            self.assertCountEqual(calls, responses.keys())
+            self.assertEqual([pr["number"] for pr in report["prs"]], numbers)
+            self.assertEqual(report["blocking"], [9, 3])
+            self.assertFalse(any(pr["errors"] for pr in report["prs"]))
+            for error in (subprocess.TimeoutExpired("gh", 60), subprocess.CalledProcessError(1, "gh"),
+                          json.JSONDecodeError("Invalid response", "", 0)):
+                responses["repos/a/b/pulls/3/reviews"] = error
+                with self.subTest(error=error), self.assertRaises(type(error)):
+                    stack.inspect_stack(state)

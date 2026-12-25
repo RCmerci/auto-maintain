@@ -3,6 +3,7 @@
 import hashlib
 import json
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from app_evidence import ComparisonHTML
@@ -89,7 +90,9 @@ def inspect_stack(state, resume=None):
         "number,baseRefName,baseRefOid,headRefName,headRefOid,state,isDraft,"
         "isCrossRepository,mergeable,statusCheckRollup"
     )
-    for cycle, event in state.prs.items():
+
+    def inspect_pr(cycle):
+        event = state.prs[cycle]
         number = event["number"]
         branch = state.branch(cycle)
         base, parent = event["base"], event["parent"]
@@ -157,24 +160,26 @@ def inspect_stack(state, resume=None):
         elif absent:
             summary = "missing"
         unseen = unseen_reviews(api, number, state.decisions)
-        if errors or unseen:
-            blocked.append(number)
-        report["prs"].append(
-            dict(
-                number=number,
-                state=pr["state"],
-                checks=checks,
-                required=required,
-                failure_token=failure_token,
-                mergeable=pr["mergeable"],
-                unseen=unseen,
-                errors=errors,
-                head=pr["headRefOid"],
-                check_status=summary,
-                missing_checks=absent,
-                affected_by=affected.get(str(number), []),
-            )
+        return dict(
+            number=number,
+            state=pr["state"],
+            checks=checks,
+            required=required,
+            failure_token=failure_token,
+            mergeable=pr["mergeable"],
+            unseen=unseen,
+            errors=errors,
+            head=pr["headRefOid"],
+            check_status=summary,
+            missing_checks=absent,
+            affected_by=affected.get(str(number), []),
         )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for pr in pool.map(inspect_pr, state.prs):
+            if pr["errors"] or pr["unseen"]:
+                blocked.append(pr["number"])
+            report["prs"].append(pr)
     if report["upstream_moved"] and not state.active:
         blocked.append("refresh baseline before starting a new stack")
     return report
