@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply one explicitly authorized publication step on the designated host."""
+"""Apply VM commit permits directly. Leader publication requires the local journal."""
 
 import argparse
 import json
@@ -41,8 +41,22 @@ def fresh(ticket):
     )
 
 
-def branch_tip(repo, branch):
-    refs = ref(repo, "ls-remote", "--refs", "origin", "refs/heads/" + branch)
+GH_GIT_OPTIONS = (
+    "-c",
+    "credential.helper=",
+    "-c",
+    "credential.helper=!gh auth git-credential",
+    "-c",
+    "credential.interactive=false",
+    "-c",
+    "http.extraHeader=",
+)
+
+
+def branch_tip(ticket, branch):
+    spec = ticket["request"]
+    options = GH_GIT_OPTIONS if spec["location"] == "leader" else ()
+    refs = ref(spec["repo"], *options, "ls-remote", "--refs", "origin", "refs/heads/" + branch)
     if not refs:
         return None
     head, name = refs.split()
@@ -55,9 +69,9 @@ def before_write(ticket):
     if ticket["request"]["location"] == "vm":
         require_lock(Path(repo), ticket["target"])
     remotes(repo, ticket["target"])
-    require(branch_tip(repo, ticket["base"]) == ticket["parent"], "Remote base moved")
+    require(branch_tip(ticket, ticket["base"]) == ticket["parent"], "Remote base moved")
     if ticket["upstream"] and ticket["target"]["branch"] != ticket["base"]:
-        require(branch_tip(repo, ticket["target"]["branch"]) == ticket["upstream"], "Upstream changed")
+        require(branch_tip(ticket, ticket["target"]["branch"]) == ticket["upstream"], "Upstream changed")
     fresh(ticket)
 
 
@@ -140,6 +154,9 @@ def changed_paths(pages):
 
 
 def github(ticket):
+    for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+        os.environ.pop(key, None)
+    os.environ["GIT_TERMINAL_PROMPT"] = "0"
     spec, target = ticket["request"], ticket["target"]
     repo, head = spec["repo"], spec["head"]
     host, name = target["host"], target["repo"]
@@ -190,18 +207,21 @@ def github(ticket):
     verify_head(ticket)
     identity()
     number = existing()
-    remote = branch_tip(repo, ticket["branch"])
+    remote = branch_tip(ticket, ticket["branch"])
     if action == "push" and not number and not remote:
-        before_write(ticket)
+        url = ref(repo, "remote", "get-url", "--push", "--all", "origin")
+        require(url.startswith("https://"), "Use an HTTPS origin for leader pushes")
+        identity()
         git(
             repo,
+            *GH_GIT_OPTIONS,
             "push",
             "--no-follow-tags",
             "--recurse-submodules=no",
             "origin",
             head + ":refs/heads/" + ticket["branch"],
         )
-        remote = branch_tip(repo, ticket["branch"])
+        remote = branch_tip(ticket, ticket["branch"])
     require(remote == head, "Unexpected remote head")
     remote_commit = read("/git/commits/" + head)
     require(
@@ -242,7 +262,7 @@ def github(ticket):
                     args.extend(["--attach", path])
             identity()
             require(
-                existing() == number and branch_tip(repo, ticket["branch"]) == head, "Concurrent publication"
+                existing() == number and branch_tip(ticket, ticket["branch"]) == head, "Concurrent publication"
             )
             if action == "edit":
                 require(inspect_pr(number)["body"] == old, "Concurrent PR edit")
@@ -279,7 +299,12 @@ def github(ticket):
         )
 
 
-def execute(ticket):
+def execute(ticket, location):
+    action = ticket["request"]["action"]
+    require(
+        location == ticket["request"]["location"] == ("vm" if action == "commit" else "leader"),
+        "Use the VM for local commits and the leader for all other publication steps",
+    )
     fingerprint = ticket.pop("fingerprint")
     require(digest(canonical(ticket)) == fingerprint, "Changed handoff")
     require(ticket["tools"] == fingerprints(), "Publication helper changed")
@@ -299,7 +324,6 @@ def execute(ticket):
         require(saved["fingerprint"] == fingerprint, "Receipt does not match this request")
         return saved
     fresh(ticket)
-    action = ticket["request"]["action"]
     operation = {"commit": commit, "fetch": fetch, "push": github, "create": github, "edit": github}[action]
     output = operation(ticket)
     result = dict(
@@ -326,6 +350,6 @@ if __name__ == "__main__":
     parser.add_argument("--apply", action="store_true", required=True)
     parser.parse_args()
     try:
-        print(json.dumps(execute(read_input()), indent=2))
+        print(json.dumps(execute(read_input(), "vm"), indent=2))
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         sys.exit(f"Publication stopped. Reconcile the outstanding action: {error}")

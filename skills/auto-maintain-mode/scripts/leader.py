@@ -63,6 +63,7 @@ def main():
         "record-receipt",
         "record-pr",
         "inspect-publication",
+        "apply-publication",
     ):
         sub = commands.add_parser(command)
         sub.add_argument("run", type=Path)
@@ -171,6 +172,17 @@ def main():
             )
         elif args.command == "metrics":
             print(json.dumps(metrics(state, root, args.rollout)))
+        elif args.command == "apply-publication":
+            from publish import execute
+
+            ticket = read_input()
+            pending = state.pending_writes[ticket["intent"]]
+            require(
+                pending["fingerprint"] == ticket["fingerprint"]
+                and pending["authorization"] in state.grants,
+                "Expected a pending publication with an active grant",
+            )
+            print(json.dumps(execute(ticket, "leader")))
         elif args.command == "inspect-publication":
             from publication import inspect_publication
 

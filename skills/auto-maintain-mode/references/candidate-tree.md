@@ -43,4 +43,4 @@ Report the observed tree, parent SHA and evidence. Never change the integration 
 
 Issue an explicit [commit permit](publication.md#one-operation) to a fresh VM publisher. The executor checks the remote parent, audits the exact paths and diff digest, runs `verify-candidate.sh stage`, commits with normal hooks, then runs `confirm`. Unexpected staged work or a changed checkout stops publication. Preserve the work for review.
 
-For [split publication](../SKILL.md#publication-plan), stop the VM publisher after commit readback. The authorized leader fetches the original commit into a private bare repository. Both routes require an exact parent, commit, tree and reviewed binary diff. Send each receipt to the leader before the next action. Keep the checkout locked until closeout.
+Stop the VM publisher after commit readback. The authorized leader fetches the original commit into a private bare repository. The leader verifies an exact parent, commit, tree and reviewed binary diff. Send each receipt to the leader before the next action. Keep the checkout locked until closeout.

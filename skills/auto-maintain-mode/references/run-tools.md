@@ -1,6 +1,6 @@
 # Run tools
 
-Use Python 3.9+ on Unix and the scripts bundled with the leader. No package installation is needed. The local leader owns the private journal and performs GitHub reads. Only VM workers run product tests. Keep commands and evidence free of credentials.
+Use Python 3.9+ on Unix and the scripts bundled with the leader. No package installation is needed. The local leader owns the private journal and performs all GitHub updates. Only VM workers run product tests. Keep commands and evidence free of credentials.
 
 Start with [preflight](execution.md#preflight). Record the target, clock and cycle context, select and [dispatch](execution.md#worker-lifecycle) a role, inspect [observations](verification.md), record any accepted proof, then request [publication](publication.md) one operation at a time. Use [recovery and closeout](#recovery-and-closeout) after interruption.
 
@@ -171,7 +171,7 @@ No writer in the cycle may verify. After comparing the actual reports against th
 
 Review [operation evidence](product-evidence.md#exercise-the-running-app) first. Include one `app_checks` entry for each affected operation and platform on the verified tree. Use `web`, `desktop`, `simulator` or `device` for affected app paths. For `api`, `cli`, `library`, `service`, `build` or `test`, give a `reason` explaining why that entry point is representative. Record `data` as `real`, `sanitized` or `synthetic`. Synthetic inputs require a nonempty `reason`. The leader checks the report structure on submission. Inspect the underlying evidence personally and compare the observation with the expected result.
 
-In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. For an observable non-GUI change, describe the before and after behavior. An observable GUI change requires a `comparison` with absolute paths on the authorized publishing host, approved digests and the medium `screenshots` or `recordings`. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
+In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. For an observable non-GUI change, describe the before and after behavior. An observable GUI change requires a `comparison` with absolute paths on the leader, approved digests and the medium `screenshots` or `recordings`. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
 
 Only a reviewed prose-only diff may replace `app_checks` with `"prose_only":["README.md","docs/setup.rst"]`. List every changed path relative to the repository root. The leader reads the Git diff between the recorded parent and candidate tree, including deletions and both sides of renames. It accepts only regular, non-executable `.md` and `.rst` paths. Check the content manually. Run the app checks for executable examples, generated inputs or any change that affects the app, even inside a document.
 

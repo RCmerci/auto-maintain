@@ -329,6 +329,8 @@ def authorization(run, grants, key, event):
         and set(actions) <= {"commit", "fetch", "push", "create", "edit", "attach", "resume"},
         "Unknown operation",
     )
+    if event["location"] == "vm":
+        require(set(actions) <= {"commit"}, "VM grants are limited to local commits")
     if "commit" in actions:
         require(event["location"] == "vm", "Only authorize commits on the VM")
         text_field(event, "committer")

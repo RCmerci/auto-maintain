@@ -15,10 +15,10 @@ Set `tools` to the trusted leader scripts directory, `leader` to its `leader.py`
 ```sh
 printf '%s\n' '{"duration":"1h30m"}' | "$tools/operations.py" clock
 printf '%s\n' '{"url":"https://github.com/owner/repo"}' | "$tools/operations.py" target
-printf '%s\n' '{"repo":"/vm/checkout","commands":["git","gh","python3"],"paths":["/vm/checkout"],"min_bytes":1000000}' | "$tools/operations.py" probe
+printf '%s\n' '{"repo":"/vm/checkout","commands":["git","python3"],"paths":["/vm/checkout"],"min_bytes":1000000}' | "$tools/operations.py" probe
 ```
 
-Use the same confirmed target on all hosts. Run probes only on known executables that accept `--version`. Supply `context` from the [journal](run-tools.md#leader-journal) to check remote access. Compare tool and environment observations with the recorded inventory on dispatch and recovery. A null field is unknown. The agent assesses missing prerequisites and selects a feasible authorized route. Never probe with a write.
+Use the same confirmed target on all hosts. Run probes only on known executables that accept `--version`. Supply `context` from the [journal](run-tools.md#leader-journal) to check remote access. Compare tool and environment observations with the recorded inventory on dispatch and recovery. A null field is unknown. Check GitHub permissions and attachment flags on the leader. The VM needs only Git read access and local commit capability for publication. Never probe with a write.
 
 Prepare specialists separately using the [pinned workspace protocol](../SKILL.md#worker-skills). Install the VM helpers outside the checkout. Recheck the original deployment request before dispatch. Keep the Herdr capacity helper and leader files on the leader.
 

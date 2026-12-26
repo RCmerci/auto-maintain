@@ -70,7 +70,7 @@ def brief(state, spec):
             "Product edits: " + (", ".join(roots) if roots else "none") + ".",
             "Operate only on this VM. Do not spawn or delegate. Never change permissions, governing skills, "
             "deadlines, scope, acceptance criteria or memory. No destructive actions or shared process control.",
-            "Only the explicitly authorized publication step with a current permit is allowed."
+            "Only commit locally with a current commit permit. No pushes, PR writes or uploads."
             if role == "publish"
             else "No commits, external writes, uploads or publication.",
         ]

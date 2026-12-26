@@ -33,7 +33,7 @@ During an active run, handle these messages from the user in the leader chat, in
 
 - Use [operations.py target](references/execution.md#preflight). An explicit GitHub URL takes precedence, even outside a checkout. If omitted, read `git remote get-url --all origin` in the current checkout. Stop on an invalid or ambiguous target.
 - Resolve the host, repository ID and canonical owner/name through GitHub. Before dispatch, check the VM checkout's fetch URLs against that identity, allowing HTTPS and SSH for the same repo. On mismatch, leave the checkout untouched and select a clean checkout of the requested repo.
-- Specify the resolved repo in GitHub operations. On either publication route, check every URL from `git remote get-url --push --all "$remote"` on the publishing machine before pushing. Block publication if any target is unconfirmed or differs.
+- Specify the resolved repo in GitHub operations. On the leader, check every URL from `git remote get-url --push --all "$remote"` before pushing. Block publication if any target is unconfirmed or differs.
 
 ## Principles
 
@@ -76,11 +76,11 @@ During an active run, handle these messages from the user in the leader chat, in
 
 ## Publication plan
 
-Use [read-only probes](references/execution.md#preflight) on each applicable host. Before dispatch, confirm the GitHub repo and check four capabilities separately on the VM. Can pi read the target refs, commit with the required identity and signing setup, push a cycle branch, and open a PR? Use read-only checks and mark anything unconfirmed as unknown.
+Use [read-only probes](references/execution.md#preflight) before dispatch. Confirm that the VM can read the target refs and commit with the required identity and signing setup. On the local leader, verify private fetch access to the VM, the active GitHub CLI login, repository permissions and attachment support for each required PR operation.
 
-By default, the VM publisher commits, pushes and opens the PR. If the VM can read and commit but lacks confirmed push or PR access, check whether the local Codex host can privately fetch the commit, push it and open a PR with its own GitHub login. This split requires explicit user authorization for the repo and run. Never transfer credentials or switch routes automatically.
+Run every GitHub update on the local Codex leader using its installed `gh` and the currently logged-in user for the target host. The VM publisher stops after creating and verifying the local commit. The leader privately fetches that exact commit, pushes it using `gh` credentials and handles PR creation, edits and attachments. Never transfer credentials or fall back to a VM, connector or alternate account.
 
-Record [action grants](references/publication.md#authority) for the chosen route. Check create and edit attachment support separately. Share approved files only as GitHub PR body attachments. If a decision is needed, ask once with the missing capabilities, feasible routes and the option to retain verified work without publishing. Continue independent read-only discovery while waiting. Record the decision and its scope in the journal and reuse it within that scope. If publication is blocked, preserve verified work and pause the stack.
+Record separate [action grants](references/publication.md#authority) for the VM and leader under the user's authorization for the repo and run. Share approved files only as GitHub PR body attachments. If a decision is needed, ask once about the missing authority or capability and continue independent read-only discovery while waiting. If publication is blocked, preserve verified work and pause the stack.
 
 Agree on early merges as part of publication planning. When asking about publication, offer a run-scoped option to continue from the original target after the latest PR merges. Without this authorization, pause for a decision only if that situation arises. Keep the original deadline and publication route.
 
@@ -132,7 +132,7 @@ Use `$herdr-leader-mode` for all VM delegation, including integration, testing, 
 Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a scope, acceptance criteria, and a hard stop time.
 
 - Repository inventory and general baseline checks use no specialist. Every specialist investigation, including initial discovery, uses one pinned mode and the read-only `investigate` role. Send its role protocol and verified absolute VM path. The leader alone selects and assigns modes.
-- Only a separate VM publisher may commit. Give it no specialist role. On the split route, prohibit VM pushes, PR writes and uploads. Only the authorized leader may fetch and push that exact commit, open or edit the PR and attach the approved files. Keep all captures outside Git.
+- Only a separate VM publisher may commit. Give it no specialist role. Prohibit VM pushes, PR writes and uploads. Only the authorized leader may fetch and push that exact commit, open or edit the PR and attach the approved files. Keep all captures outside Git.
 - In every brief explicitly prohibit further delegation, destructive actions, other external writes, and changes to governing skills, permissions, acceptance criteria, deadlines, or memory.
 
 ## Local records and recovery

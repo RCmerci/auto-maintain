@@ -24,6 +24,9 @@ class PublicationFixture(Sandbox):
 if "fetch" in args:
     assert args[-2]=="ssh://user@machine/path/to/checkout"
     args[-2]=str(root/"repo")
+if "push" in args:
+    assert "credential.helper=" in args and "credential.helper=!gh auth git-credential" in args
+    assert "GH_TOKEN" not in os.environ
 if "ls-remote" in args or "push" in args:
     i=args.index("origin")
     args[i]=str(root/"remote.git")
@@ -41,7 +44,9 @@ def read():
     return json.loads(p.read_text())
 if args[0]=="api":
     path=next(x for x in args[1:] if x.startswith("repos/") or x=="user")
-    if path=="user": value=dict(login="publisher")
+    if path=="user":
+        assert "GH_TOKEN" not in os.environ
+        value=dict(login=os.environ.get("TEST_LOGIN", "publisher"))
     elif path=="repos/owner/repo": value=dict(id=78,full_name="owner/repo",permissions=dict(push=True))
     elif path.endswith("/git/ref/heads/main"): value=dict(object=dict(sha=ref("main")))
     elif path.endswith("/pulls/4/files"): value=[[dict(filename="source")]]
@@ -209,26 +214,39 @@ else:
             location="vm",
             repo_id=78,
             run_id="demo",
-            actions=["commit", "push", "create", "edit", "attach"],
+            actions=["commit"],
             destination="github.com/owner/repo",
             evidence="explicit decision",
         )
         self.record("allowed", "authorization", **self.grant)
+        self.source = "ssh://user@machine/path/to/checkout"
+        self.bare = self.root / "bare"
+        self.git("init", "--bare", "-q", str(self.bare))
+        self.git("-C", str(self.bare), "remote", "add", "origin", ORIGIN)
+        self.record(
+            "local", "authorization",
+            **dict(self.grant, location="leader", source=self.source,
+                   actions=["fetch", "push", "create", "edit", "attach"]),
+        )
         self.body = "Before ![before](./before.png)\nAfter ![after](./after.png)"
 
     def permit(self, action, ok=True, **extras):
+        vm = action == "commit"
         request = dict(
-            authorization="allowed",
+            authorization="allowed" if vm else "local",
             actor="publisher",
-            location="vm",
-            repo=str(self.repo),
+            location="vm" if vm else "leader",
+            repo=str(self.repo if vm else self.bare),
             action=action,
             **extras,
         )
         return self.cli("leader", "permit", self.run, "01", data=request, ok=ok)
 
     def perform(self, permit, ok=True):
-        reply = self.cli("publish", "--apply", data=permit, ok=ok)
+        command = ("publish", "--apply") if permit["request"]["action"] == "commit" else (
+            "leader", "apply-publication", self.run
+        )
+        reply = self.cli(*command, data=permit, ok=ok)
         if ok:
             self.cli("leader", "run-manifest", "record", self.run, permit["intent"] + "-receipt", data=reply)
         return reply
@@ -239,6 +257,7 @@ class RecordingInspection(PublicationFixture):
 
     def test_report_rewritten_video_slots_without_accepting_a_changed_body(self):
         head = self.perform(self.permit("commit", message="a"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         body = "Before\n![](./before.mp4)\nAfter\n![](./after.mp4)"
         ticket = self.permit("create", head=head, title="Fix", body=body, media=self.media)
@@ -297,7 +316,7 @@ class Publication(PublicationFixture):
                 ok=False,
             )
         self.record(
-            "superseding", "authorization", **dict(self.grant, supersedes="allowed", actions=["push"])
+            "superseding", "authorization", **dict(self.grant, supersedes="allowed", actions=[])
         )
         self.permit("commit", message="x", ok=False)
         self.record("pending", "triage", token="problem", decision="blocking")
@@ -323,11 +342,12 @@ class Publication(PublicationFixture):
 
     def test_read_only_pr_inspection_and_explicit_journal_steps(self):
         head = self.perform(self.permit("commit", message="a"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         ticket = self.permit("create", head=head, title="Fix", body=self.body, media=self.media)
         inspect = ("leader", "inspect-publication", self.run)
         self.assertFalse(self.cli(*inspect, data=ticket, ok=False)["matches"])
-        receipt = self.cli("publish", "--apply", data=ticket)
+        receipt = self.cli("leader", "apply-publication", self.run, data=ticket)
         path = self.root / "pr.json"
         pr = json.loads(path.read_text())
         baseline = (self.run / "run.json").read_bytes()
@@ -357,6 +377,7 @@ class Publication(PublicationFixture):
         commit = self.perform(permit)["head"]
         self.assertEqual(self.git("rev-parse", commit + "^{tree}"), self.tree)
         self.assertEqual(self.git("rev-parse", commit + "^"), self.base)
+        self.perform(self.permit("fetch", source=self.source, head=commit))
         self.perform(self.permit("push", head=commit))
         self.perform(self.permit("push", head=commit))
         request = dict(head=commit, title="Fix", body=self.body, media=self.media)
@@ -381,6 +402,7 @@ class Publication(PublicationFixture):
 
     def test_media_and_changed_base_stop_before_writes(self):
         commit = self.perform(self.permit("commit", message="test"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=commit))
         self.perform(self.permit("push", head=commit))
         request = dict(head=commit, title="Fix", body=self.body, media=self.media)
         permit = self.permit("create", **request)
@@ -423,39 +445,44 @@ class Publication(PublicationFixture):
         )
         self.permit("edit", number=4, head=self.base, body="x", previous="f" * 64, ok=False)
 
-    def test_split_publication_fetches_unmodified_object(self):
-        commit = self.perform(self.permit("commit", message="approved"))["head"]
-        location = "ssh://user@machine/path/to/checkout"
-        self.record(
-            "local",
-            "authorization",
-            **dict(
-                self.grant, location="leader", source=location, actions=["fetch", "push", "create", "attach"]
-            ),
-        )
-        bare = self.root / "bare"
-        self.git("init", "--bare", "-q", str(bare))
-        subprocess.run(["git", "-C", bare, "remote", "add", "origin", ORIGIN], env=self.env, check=True)
-        request = dict(
-            authorization="local",
-            actor="publisher",
-            location="leader",
-            repo=str(bare),
-            action="fetch",
-            source=location,
-            head=commit,
-        )
+    def test_only_leader_can_publish_the_fetched_commit(self):
+        for action in ("push", "create", "edit", "attach"):
+            self.record("invalid", "authorization", ok=False, **dict(self.grant, actions=[action]))
+        head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.permit("push", head=head, ok=False)
+        self.permit("fetch", source=self.source + "2", head=head, ok=False)
+        ticket = self.permit("fetch", source=self.source, head=head)
+        self.cli("publish", "--apply", data=ticket, ok=False)
+        self.assertEqual(self.perform(ticket)["head"], head)
+        push = self.permit("push", head=head)
+        self.cli("publish", "--apply", data=push, ok=False)
+        self.env["GH_TOKEN"] = "ignored"
+        self.assertEqual(self.perform(push)["head"], head)
 
-        def step(**kw):
-            return self.cli("leader", "permit", self.run, "01", data=dict(request, **kw))
+    def test_revoked_leader_grant_blocks_outstanding_permit(self):
+        head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        ticket = self.permit("push", head=head)
+        self.record("revoke", "authorization", **dict(
+            self.grant, location="leader", supersedes="local", actions=[]
+        ))
+        self.perform(ticket, ok=False)
+        self.assertEqual(self.git("-C", str(self.root / "remote.git"), "branch", "--list", BRANCH), "")
 
-        self.cli("leader", "permit", self.run, "01", data=dict(request, source=location + "2"), ok=False)
-        self.assertEqual(self.perform(step())["head"], commit)
-        request.pop("source")
-        self.assertEqual(self.perform(step(action="push"))["head"], commit)
-        self.assertEqual(
-            self.perform(step(action="create", title="Fix", media=self.media, body=self.body))["number"], 4
-        )
+    def test_ssh_push_url_cannot_bypass_gh(self):
+        head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        self.git("-C", str(self.bare), "remote", "set-url", "--push", "origin", "git@github.com:owner/repo.git")
+        self.perform(self.permit("push", head=head), ok=False)
+        self.assertEqual(self.git("-C", str(self.root / "remote.git"), "branch", "--list", BRANCH), "")
+
+    def test_changed_leader_login_blocks_push(self):
+        head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        ticket = self.permit("push", head=head)
+        self.env["TEST_LOGIN"] = "other"
+        self.perform(ticket, ok=False)
+        self.assertEqual(self.git("-C", str(self.root / "remote.git"), "branch", "--list", BRANCH), "")
 
     def test_sensitive_attachment_never_enters_tree(self):
         self.assertEqual(
@@ -490,6 +517,7 @@ class Publication(PublicationFixture):
         )
         self.record("bad", "receipt", ok=False, **bad)
         head = self.perform(pending)["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         receipt = self.perform(
             self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
@@ -508,6 +536,7 @@ class Publication(PublicationFixture):
 
     def test_failed_application_cannot_be_replayed_even_if_obstacle_disappears(self):
         head = self.perform(self.permit("commit", message="fix"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         request = self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
         path = self.root / "before.png"
@@ -529,6 +558,7 @@ class Publication(PublicationFixture):
 
     def test_unapproved_redirect_and_title_drift_block_readback(self):
         head = self.perform(self.permit("commit", message="test"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         request = dict(head=head, title="Fix", media=self.media, body=self.body)
         permit = self.permit("create", **request)
@@ -549,6 +579,7 @@ class Publication(PublicationFixture):
 
     def test_disallow_ambiguous_capture_slots_before_upload(self):
         head = self.perform(self.permit("commit", message="test"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         swapped = "Before ![before](./after.png)\nAfter ![after](./before.png)"
         request = dict(head=head, title="Fix", media=self.media, body=swapped)
@@ -567,7 +598,7 @@ class Publication(PublicationFixture):
             "authorization",
             ok=False,
             **dict(
-                self.grant, location="leader", source="ssh://user:password@machine/repo", actions=["fetch"]
+                self.grant, location="leader", supersedes="local", source="ssh://user:password@machine/repo", actions=["fetch"]
             ),
         )
         self.record(
@@ -575,7 +606,7 @@ class Publication(PublicationFixture):
             "authorization",
             ok=False,
             **dict(
-                self.grant, location="leader", source="ssh://user@machine/repo/../other", actions=["fetch"]
+                self.grant, location="leader", supersedes="local", source="ssh://user@machine/repo/../other", actions=["fetch"]
             ),
         )
 
@@ -588,6 +619,7 @@ class Publication(PublicationFixture):
 
     def test_check_bytes_for_retained_attachments(self):
         head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         receipt = self.perform(
             self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
@@ -615,6 +647,7 @@ class Publication(PublicationFixture):
 
     def test_pending_pr_edit_must_keep_the_approved_attachments(self):
         head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         receipt = self.perform(
             self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
@@ -678,8 +711,11 @@ class NoMedia(PublicationFixture):
             return response
 
         head = step("commit", message="Keep the result stable")["head"]
-        step("push", head=head)
-        receipt = step("create", head=head, title="Stable output", body="Confirmed the existing behavior.")
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        self.perform(self.permit("push", head=head))
+        receipt = self.perform(self.permit(
+            "create", head=head, title="Stable output", body="Confirmed the existing behavior."
+        ))
         self.record("closed", "pr", **{k: receipt[k] for k in ("number", "base", "parent", "head", "tree")})
         view = self.cli("leader", "finish", self.run)
         self.assertEqual(view["tip"], head)

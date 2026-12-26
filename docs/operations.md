@@ -126,12 +126,12 @@ The agent approves each action, destination, text and capture. See [publication]
 | G01 | `commit` | Normal hooks, one commit and actual metadata |
 | G02 | `fetch` | Original VM object, parent, tree and reviewed diff |
 | G03 | `push`, `create` | Destination, base, remote head and matching PR inventory |
-| G04 | `push` | Exact SHA without force and remote tree readback |
+| G04 | `push` | Leader HTTPS push with the active `gh` login, exact SHA without force and remote tree readback |
 | G05 | `create` | Ready PR, base, head, title, body, actor and identity |
 | G06 | `audit`, `permit` | Reviewed paths, excluded capture bytes and media digests |
 | G07 | `create`, `edit` | Native description attachments and returned URLs |
 | G08 | `check-stack` | Visible labels, rendered media slots and exact links |
-| G09 | `publish.py --apply` | HTTPS reviewer download, allowed hosts and matching bytes |
+| G09 | `leader.py apply-publication` | HTTPS reviewer download, allowed hosts and matching bytes |
 | G10 | `media_update` | Same PR and head, latest comparison predecessor |
 | G11 | `edit` | One approved description, prior body digest and preserved links |
 | G12 | `create`, `edit` | Paginated file count, paths, sole parent and tree |

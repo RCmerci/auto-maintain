@@ -71,7 +71,7 @@ If a detector exits zero when it finds the bug, label it as reproduction evidenc
 
 - The verifier reports the checks performed and any gaps. The leader assembles the comparison under [evidence ownership](worker-protocol.md#evidence-ownership) and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.
 - For text comparisons, put the observed values directly under **Before / After** in the PR's verification section. A chart rendered from measured values can also be included inline. Keep source data in the cycle directory.
-- The leader checks privacy, decides which captures may be shared and names the exact files and digests. Keep the originals private. Use the [authorized publishing host](publication.md#attachments) for GitHub PR description attachments only. Never commit captures on any branch.
+- The leader checks privacy, decides which captures may be shared and names the exact files and digests. Keep the originals private. Use the [leader](publication.md#attachments) for GitHub PR description attachments only. Never commit captures on any branch.
 - For a user-perceptible app change, use standalone **Before** and **After** labels, table headers or labels followed by a colon. Caption the same action and both outcomes. Require the matching app screenshots or playable recordings. Check the rendered PR and inspect both as a reviewer. A file digest verifies bytes only.
 - On a partial upload or inaccessible link, preserve the evidence, read the PR and hold stack advancement. [Record replacements](run-tools.md#replace-comparison-links) after verification. Keep the private paths, PR reference and replay steps in the cycle record.
 

@@ -16,6 +16,7 @@ class CommandLinePublication(PublicationFixture):
 
     def test_cli_change_needs_no_media_and_rejects_unapproved_attachments(self):
         head = self.perform(self.permit("commit", message="Print export destination"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         self.permit("create", head=head, title="Export", media=self.media, body=self.body, ok=False)
         body = "Before export printed nothing. After export it prints the destination."

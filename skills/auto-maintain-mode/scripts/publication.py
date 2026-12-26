@@ -100,7 +100,7 @@ def permit(state, cycle, spec, inspect_stack, record):
             require(
                 previous_steps.get("push", {}).get("head") == spec["head"], "Verify the push receipt first"
             )
-        if action == "push" and spec["location"] == "leader":
+        if action == "push":
             require(
                 previous_steps.get("fetch", {}).get("head") == spec["head"], "Verify the private fetch first"
             )
