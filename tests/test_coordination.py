@@ -28,7 +28,10 @@ a=json.loads(p.read_text()) if p.exists() else None
 if op==['agent','list']: out=dict(agents=[a] if a else [])
 elif op==['tab','create']:
     assert '--no-focus' in args
-    out={'root_pane':{'pane_id':'p1'}}
+    count=root/'panes'
+    n=int(count.read_text())+1 if count.exists() else 1
+    count.write_text(str(n))
+    out={'root_pane':{'pane_id':'p'+str(n)}}
 elif op==['pane','process-info']:
     out={'process_info':{'foreground_processes':[{'name':'zsh','cwd':os.environ['TEST_WORKSPACE']}]}}
 elif op==['agent','prompt']:
@@ -37,10 +40,12 @@ elif op==['agent','prompt']:
     out={}
 elif op==['agent','read']:
     if args[5:]==['--source','visible']:
-        print(a['visible'])
+        out, raw=a['visible'], a.get('visible_raw')
     else:
         assert args[5:]==['--source','recent-unwrapped','--lines','200']
-        print(a.get("text","task report"))
+        out, raw=a.get("text","task report"), a.get('text_raw')
+    if raw: sys.stdout.write(out)
+    else: print(out)
     sys.exit(0)
 elif op==['agent','send-keys']:
     assert args[4:]==[a['name'],'ctrl+d']
@@ -165,6 +170,53 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
         show(lines + footer)
         self.assertEqual(self.cli(*args)["status"], "exited")
+
+    def test_close_accepts_reappearing_scrollbar_in_raw_viewport(self):
+        active = self.root / "active"
+        footer = ["", "─" * 90, "", "─" * 90, "~/work (main)", "usage"]
+        body = ["result " + str(n) for n in range(10)]
+        decorated = [line.ljust(89) + bar for line, bar in zip(body, "│" * 8 + "┃┃")]
+
+        def show(agent, text, visible):
+            active.write_text(
+                json.dumps(dict(agent, text=text, visible=visible, text_raw=True, visible_raw=True))
+            )
+
+        for key, name, history, newline in (
+            ("case1", "one", [], ""),
+            ("case2", "two", ["history " + str(n) for n in range(184)], "\n"),
+        ):
+            options = (
+                {}
+                if key == "case1"
+                else dict(task=key, agent=name, directory="/vm/tasks/" + key, leases=["build:" + key])
+            )
+            self.worker_call("start", **options)
+            agent = json.loads(active.read_text())
+            reviewed = "\n".join(history + decorated + footer) + newline
+            live = "\n".join(history + body + footer) + newline
+            viewport = "\n".join(decorated + footer) + "\n"
+            show(agent, reviewed, viewport)
+            self.worker_call("status", **options)
+            args = ("leader", "close-task", self.run, key)
+            if key == "case1":
+                changed_footer = live.replace("usage", "usage 2")
+                changed_body = live.replace("result 5", "result X")
+                mixed = "\n".join(decorated[:5] + body[5:] + footer) + "\n"
+                for text, visible in (
+                    (changed_body, viewport),
+                    (changed_footer, viewport),
+                    (live, mixed),
+                    (live, reviewed.replace("result 5", "result X") + "\n"),
+                    (live + "\n\n", viewport),
+                    (live, live.replace("result 4", "result X")),
+                    (live, viewport.split("\n", 1)[1]),
+                ):
+                    show(agent, text, visible)
+                    self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
+                    self.assertTrue(active.exists())
+            show(agent, live, viewport)
+            self.assertEqual(self.cli(*args)["status"], "exited")
 
     def test_status_records_every_read_and_reuses_unchanged_archive(self):
         self.run = self.run.rename(self.root / self.ctx["run_id"])

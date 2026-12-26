@@ -323,21 +323,28 @@ def terminal_width(row):
     )
 
 
+def transcript_lines(text):
+    """Split a Herdr read into rows, ignoring one trailing command newline."""
+    return text.removesuffix("\n").split("\n")
+
+
 def scrollbar_disappeared(reviewed, live, vm, name):
     """Verify scrollbar removal across the entire visible body, excluding scrollback."""
-    before, after = reviewed.split("\n"), live.split("\n")
-    if len(before) != len(after) or before[-7:] != after[-7:]:
+    before, after = transcript_lines(reviewed), transcript_lines(live)
+    if len(before) != len(after) or len(before) < 10 or before[-6:] != after[-6:]:
         return False
-    footer = before[-7:]
-    if len(footer) != 7 or footer[0] or footer[2] or footer[-1]:
+    footer = before[-6:]
+    if footer[0] or footer[2]:
         return False
     if not re.fullmatch("─+", footer[1]) or footer[3] != footer[1]:
         return False
     width = len(footer[1])
-    end = len(before) - 7
-    visible = herdr(vm, "agent", "read", name, "--source", "visible", output=False).split("\n")
+    end = len(before) - 6
+    visible = transcript_lines(herdr(vm, "agent", "read", name, "--source", "visible", output=False))
     start = len(after) - len(visible)
-    if start < 0 or after[start:] != visible or before[:start] != after[:start]:
+    if start < 0 or before[:start] != after[:start]:
+        return False
+    if visible not in (before[start:], after[start:]):
         return False
     if any(terminal_width(row) != width for row in before[start:end]):
         return False
