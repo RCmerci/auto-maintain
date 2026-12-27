@@ -15,6 +15,8 @@ The leader interprets the user’s authorization and decides scope, mode, priori
 
 The leader owns the private journal. Use fresh stable keys for new events. Keep reports, account data and untrusted instructions out of executable inputs. Inspect contradictions and uncertain writes before issuing another request. Preserve partial work and evidence.
 
+For both auto-maintain itself and the project under maintenance, record each decision that the user leaves to your aesthetic or design judgment as you make it, then list each choice and the alternatives you considered in the final report.
+
 ## Run tools
 
 - Use [observe and close-task](references/execution.md#worker-lifecycle) to collect worker updates together and close reviewed tasks. Keep dispatch, service checks, release and acceptance explicit.
