@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from constraints import GUI_PLATFORMS, NON_GUI_PLATFORMS, platform_key, require, text_field
+from constraints import GUI_PLATFORMS, NON_GUI_PLATFORMS, file_digest, label, parse_object, platform_key, require, text_field
 
 
 def verify_prose_diff(proof, repo, vm):
@@ -47,10 +47,90 @@ def verify_prose_diff(proof, repo, vm):
     require(sorted(paths) == sorted(proof["prose_only"]), "Prose paths differ from frozen diff")
 
 
+def check_format(path):
+    with path.open("rb") as stream:
+        prefix = stream.read(21)
+    signatures = {
+        ".png": (b"\x89PNG\r\n\x1a\n",),
+        ".jpeg": (b"\xff\xd8\xff",),
+        ".jpg": (b"\xff\xd8\xff",),
+        ".gif": (b"GIF87a", b"GIF89a"),
+        ".webm": (b"\x1aE\xdf\xa3",),
+    }
+    if path.suffix == ".webp":
+        require(
+            len(prefix) == 21 and prefix.startswith(b"RIFF") and prefix[8:16] == b"WEBPVP8X"
+            and prefix[20] & 2,
+            "Expected animated WebP checkpoints",
+        )
+    elif path.suffix in (".mov", ".mp4"):
+        require(prefix[4:8] == b"ftyp", "Expected a media container")
+    else:
+        require(
+            path.suffix in signatures and prefix.startswith(signatures[path.suffix]),
+            "Capture bytes differ from the declared format",
+        )
+
+
+def output_file(item):
+    output = item["receipt"]["output"]
+    return dict(path=str(Path(item["directory"]) / output["name"]), sha256=output["sha256"])
+
+
+def check_comparisons(state, proof):
+    cycle = proof["cycle"]
+    cases = state.evidence.plans[cycle]["cases"]
+    results = {case: state.events[state.evidence.results[cycle, case]] for case in cases}
+    expected = {case for case, task in cases.items() if state.events[task].get("capture", "none") != "none"}
+    require(expected == {case for case, result in results.items() if "comparison_sha256" in result},
+            "Match every visual case to a verifier receipt")
+    comparisons = proof.get("comparisons", {})
+    require(isinstance(comparisons, dict) and comparisons.keys() == expected,
+            "Review every comparison from the assigned verifier results")
+    require(len({name.casefold() for name in expected}) == len(expected), "Ambiguous case filenames")
+    renderer = Path(__file__).resolve().parents[2] / "before-after/scripts/compare.py"
+    outputs, sources = set(), set()
+    for case, item in comparisons.items():
+        require(label(case).casefold() != "counterexample", "Reserved case name")
+        record = item["receipt"]
+        task = cases[case]
+        require(
+            (record["run_id"], record["cycle"], record["task"], record["case"])
+            == (state.run["run_id"], cycle, task, case)
+            and record["kind"] == state.events[task].get("capture"),
+            "Comparison does not belong to this verifier assignment",
+        )
+        root = Path(text_field(item, "directory"))
+        require(
+            root.is_absolute() and root.resolve() == root and root.is_dir()
+            and not any((p / ".git").exists() for p in (root, *root.parents)),
+            "Stage the private comparison directory outside Git",
+        )
+        name = text_field(record["output"], "name")
+        require(Path(name).name == name, "Use a local output filename")
+        sidecar = root / (name + ".json")
+        require(
+            sidecar.is_file() and not sidecar.is_symlink()
+            and file_digest(sidecar) == results[case]["comparison_sha256"]
+            and parse_object(sidecar.read_bytes()) == record,
+            "Comparison receipt differs from the verifier result",
+        )
+        verified = subprocess.check_output(
+            ["uv", "run", "--no-project", renderer, "--verify", sidecar], timeout=900
+        )
+        require(parse_object(verified) == record, "Before-after verification failed")
+        outputs.add(record["output"]["sha256"])
+        sources.update(x["sha256"] for x in record["inputs"])
+    require(len(outputs) == len(expected) and not outputs & sources,
+            "Use distinct comparison outputs and keep every original private")
+
+
 def check_app_evidence(state, event, repo, vm):
     """Check new decisions against the recorded verifier report."""
     if event["kind"] == "verification":
         proof = event
+        require("comparison" not in proof, "Use comparisons keyed by case")
+        check_comparisons(state, proof)
     elif event["kind"] == "pr" or (event["kind"] == "opportunity" and event["status"] == "improved"):
         ref = state.verified.get(event["cycle"])
         require(ref is not None, "Record independent verification before publication")
@@ -61,7 +141,7 @@ def check_app_evidence(state, event, repo, vm):
     require(type(proof.get("user_perceptible")) is bool, "Classify user impact in every mode")
     if not proof["user_perceptible"]:
         text_field(proof, "impact_reason")
-        require("comparison" not in proof, "Resolve conflicting user impact and comparison")
+        require("comparisons" not in proof, "Resolve conflicting user impact and comparison")
 
     cycle = proof["cycle"]
     observed = {
@@ -95,53 +175,37 @@ def check_app_evidence(state, event, repo, vm):
         platforms = {check["platform"] for check in checks}
         require(gui <= platforms, "Include each verified GUI platform in the proof")
         if proof["user_perceptible"] and platforms.intersection(GUI_PLATFORMS):
-            require("comparison" in proof, "Supply paired media for visible app changes")
+            require(proof.get("comparisons"), "Supply the finished before-after comparison for visible app changes")
 
-    if "comparison" in proof:
-        pair = proof.get("comparison")
-        require(
-            isinstance(pair, dict) and pair.get("kind") in ("screenshots", "recordings"),
-            "Supply paired app screenshots or recordings",
-        )
-        require(
-            text_field(pair, "before").strip() != text_field(pair, "after").strip(),
-            "Use distinct Before and After captures",
-        )
-        if event["kind"] == "pr":
-            check_urls(event, state.run["host"])
-    elif event["kind"] == "pr":
-        require(
-            "before_url" not in event and "after_url" not in event,
-            "No comparison was approved for this change",
-        )
+    if event["kind"] == "pr":
+        check_urls(event, state.run["host"], proof.get("comparisons", {}))
 
 
-def check_urls(event, host):
-    urls = [urlsplit(text_field(event, side))._replace(fragment="") for side in ("before_url", "after_url")]
-    require(
-        all(
-            u.scheme == "https"
-            and u.netloc == host
-            and u.query in ("", "raw=true")
-            and re.fullmatch(r"/user-attachments/assets/[a-zA-Z0-9-]+", u.path)
-            for u in urls
+def check_urls(event, host, comparisons):
+    urls = event.get("comparison_urls", {})
+    require(isinstance(urls, dict) and urls.keys() == comparisons.keys(), "Match every comparison URL")
+    assets = set()
+    for value in urls.values():
+        url = urlsplit(value)
+        require(
+            url.scheme == "https" and url.netloc == host and url.query in ("", "raw=true")
+            and not url.fragment and re.fullmatch(r"/user-attachments/assets/[a-zA-Z0-9-]+", url.path)
+            and url.path not in assets, "Use distinct reviewer links on the target host",
         )
-        and urls[0] != urls[1],
-        "Provide distinct reviewer links for both captures",
-    )
+        assets.add(url.path)
 
 
 class ComparisonHTML(HTMLParser):
     """Collect visible labels and actual media references from GitHub's rendered HTML."""
 
-    def __init__(self):
+    def __init__(self, links):
         super().__init__()
+        self.links = links
+        self.signed = []
         self.events = []
         self.table = 0
         self.row = self.column = 0
         self.cell = None
-        self.screenshots = []
-        self.recordings = []
         self.skipped = []
         self.link = None
         self.in_video = False
@@ -178,8 +242,18 @@ class ComparisonHTML(HTMLParser):
             self.capture("recordings", attrs.get("src"))
 
     def capture(self, kind, url):
+        if url and self.in_video and kind == "recordings":
+            source = urlsplit(url)
+            if source.scheme == "https" and source.netloc == "private-user-images.githubusercontent.com":
+                for case, link in self.links.items():
+                    asset = urlsplit(link).path.split("/")[-1]
+                    if re.fullmatch(r"/[0-9]+/[0-9]+-" + re.escape(asset) + r"\.(mp4|mov|webm)", source.path):
+                        self.signed.append(case)
+                        url = link
+                        break
+                else:
+                    return
         if url:
-            getattr(self, kind).append(url)
             self.events.append((kind, url, self.cell))
 
     def capture_link(self):
@@ -201,37 +275,34 @@ class ComparisonHTML(HTMLParser):
     def handle_data(self, data):
         if not self.skipped and data.strip():
             for line in data.splitlines():
-                label = line.partition(":")[0].strip().casefold()
-                if re.fullmatch(r"before\s*/\s*after", label):
-                    label = "pair"
-                elif label not in ("before", "after", "counterexample"):
+                heading, _, detail = line.casefold().partition(":")
+                label = heading.strip()
+                if label == "comparison":
+                    cases = [k for k in self.links if k != "counterexample"]
+                    label = cases[0].casefold() if len(cases) == 1 else detail.strip()
+                    if label == "counterexample":
+                        label = ""
+                elif label != "counterexample":
                     continue
                 self.events.append(("label", label, self.cell))
             self.capture_link()
 
-    def errors(self, kind, links):
-        sides = ["before", "after"]
-        if "counterexample_url" in links:
-            sides.append("counterexample")
-        locations = {}
-        for side in sides:
-            url = links[side + "_url"]
+    def errors(self, kinds):
+        errors = []
+        for side, kind in kinds.items():
+            url = self.links[side]
             slots = [
-                (i, cell) for i, (tag, value, cell) in enumerate(self.events) if tag == kind and value == url
+                (i, cell) for i, (tag, value, cell) in enumerate(self.events)
+                if tag == kind and value == url
             ]
             if len(slots) != 1:
-                return [f"Missing or ambiguous {side} app comparison in the PR body"]
-            locations[side] = slots[0]
-        first, second = locations["before"][0], locations["after"][0]
-        if first >= second:
-            return ["Expected Before media followed by After media"]
-        errors = []
-        for side, (index, cell) in locations.items():
+                return [f"Missing or ambiguous {side} attachment in the PR body"]
+            index, cell = slots[0]
             preceding = [(value, pos) for tag, value, pos in self.events[:index] if tag == "label"]
             if cell:
                 table, row, col = cell
                 valid = any(
-                    name == side
+                    name.casefold() == side.casefold()
                     and pos
                     and pos[0] == table
                     and (pos == cell or pos[1] < row and pos[2] == col)
@@ -239,9 +310,7 @@ class ComparisonHTML(HTMLParser):
                 )
             else:
                 label = preceding[-1][0] if preceding else None
-                valid = label == side or label == "pair" and side in ("before", "after")
-                if not valid and side == "after" and index + 1 < len(self.events):
-                    valid = self.events[index + 1][:2] == ("label", "after")
+                valid = label == side.casefold()
             if not valid:
                 errors.append(f"Missing or mismatched {side} label")
         return errors

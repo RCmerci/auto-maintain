@@ -9,31 +9,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from fractions import Fraction
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-from app_evidence import ComparisonHTML
-from constraints import file_digest, require
-
-
-def check_format(path):
-    with path.open("rb") as stream:
-        prefix = stream.read(16)
-    signatures = {
-        ".png": (b"\x89PNG\r\n\x1a\n",),
-        ".jpeg": (b"\xff\xd8\xff",),
-        ".jpg": (b"\xff\xd8\xff",),
-        ".gif": (b"GIF87a", b"GIF89a"),
-        ".webm": (b"\x1aE\xdf\xa3",),
-    }
-    if path.suffix in (".mov", ".mp4"):
-        require(prefix[4:8] == b"ftyp", "Expected a media container")
-    else:
-        require(
-            path.suffix in signatures and prefix.startswith(signatures[path.suffix]),
-            "Capture bytes differ from the declared format",
-        )
+from app_evidence import ComparisonHTML, check_format
+from constraints import file_digest, label, require
 
 
 def download(url, allowed, expected, folder):
@@ -86,7 +66,7 @@ def download(url, allowed, expected, folder):
 
 
 def stage_capture(folder, repo, side, media):
-    require(side in ("before", "after", "counterexample"), "Unsupported attachment slot")
+    label(side)
     src = Path(media["path"])
     require(
         src.is_absolute() and src.resolve() == src and src.is_file() and src.stat().st_size > 0,
@@ -97,7 +77,7 @@ def stage_capture(folder, repo, side, media):
         "Capture inside checkout",
     )
     suffix = src.suffix.lower()
-    require(suffix in (".jpg", ".jpeg", ".png", ".gif", ".mp4", ".mov", ".webm"), "Unknown media type")
+    require(suffix in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".mov", ".webm"), "Unknown media type")
     dest = folder / (side + suffix)
     shutil.copyfile(src, dest)
     require(file_digest(dest) == media["sha256"], "Attachment differs from approval")
@@ -112,11 +92,6 @@ def stage_media(folder, spec):
         path = "./" + dest.name
         require(spec["body"].count(path) == 1, "Each slot must appear once in the reviewed template")
         files[side] = path
-    if {"before", "after"} <= files.keys():
-        require(
-            spec["body"].index(files["before"]) < spec["body"].index(files["after"]),
-            "Place Before and After in their approved order",
-        )
     return files
 
 
@@ -125,52 +100,41 @@ def match_body(ticket, body_text, files, video_links=False):
     host = re.escape(ticket["target"]["host"])
     body = spec["body"].strip()
     pattern = re.escape(body)
-    for side, path in files.items():
+    for path in files.values():
         slot = f"![]({path})" if video_links and path.endswith((".mov", ".webm", ".mp4")) else path
         if slot not in body:
             return None
         pattern = pattern.replace(
             re.escape(slot),
-            f"(?P<{side}>https://{host}/user-attachments/assets/[a-zA-Z0-9-]+(?:[?]raw=true)?)",
+            f"(https://{host}/user-attachments/assets/[a-zA-Z0-9-]+(?:[?]raw=true)?)",
         )
     return re.fullmatch(pattern, body_text.strip())
 
 
 def attachment_links(ticket, urls):
-    links = {side + "_url": retained["url"] for side, retained in ticket["retained"].items()}
+    links = {side: retained["url"] for side, retained in ticket["retained"].items()}
     for side, url in urls.items():
         require(side not in ticket["retained"], "Conflicting retained and new attachment")
-        links[side + "_url"] = url
+        links[side] = url
     return links
 
 
 def read_media(ticket, pr, files, rendered, folder):
     match = match_body(ticket, pr["body"], files)
     require(match, "PR body differs or attachment upload was incomplete. Inspect before retrying")
-    links = attachment_links(ticket, match.groupdict())
-    verify_links(ticket, links, files, rendered, folder, ComparisonHTML())
-    return links
+    links = attachment_links(ticket, uploaded_links(ticket, files, match))
+    verify_links(ticket, links, files, rendered, folder, ComparisonHTML(links))
+    receipt = {}
+    if "counterexample" in links:
+        receipt["counterexample_url"] = links.pop("counterexample")
+    if links:
+        receipt["comparison_urls"] = links
+    return receipt
 
 
-class PlayerInspection(ComparisonHTML):
-    """Compare GitHub player asset IDs without retaining or fetching signed URLs."""
-
-    def __init__(self, links):
-        super().__init__()
-        self.links = links
-        self.signed = []
-
-    def capture(self, kind, url):
-        if url and kind == "recordings" and self.in_video:
-            source = urlsplit(url)
-            if source.scheme == "https" and source.netloc == "private-user-images.githubusercontent.com":
-                for key, link in self.links.items():
-                    asset = urlsplit(link).path.split("/")[-1]
-                    if re.fullmatch(r"/[0-9]+/[0-9]+-" + re.escape(asset) + r"\.(mp4|mov|webm)", source.path):
-                        self.signed.append(key.removesuffix("_url"))
-                        url = link
-                        break
-        super().capture(kind, url)
+def uploaded_links(ticket, files, match):
+    body = ticket["request"]["body"]
+    return dict(zip(sorted(files, key=lambda key: body.index(files[key])), match.groups()))
 
 
 def verify_links(ticket, links, files, rendered, folder, parser):
@@ -179,18 +143,14 @@ def verify_links(ticket, links, files, rendered, folder, parser):
         captures[side] = stage_capture(folder, ticket["request"]["repo"], side, retained)
     allowed = {ticket["target"]["host"], *ticket["redirect_hosts"]}
     for side, capture in captures.items():
-        download(links[side + "_url"], allowed, capture, folder)
+        download(links[side], allowed, capture, folder)
     if links:
         parser.feed(rendered)
         parser.close()
-        for side, path in captures.items():
-            media = parser.recordings if path.suffix in (".mp4", ".mov", ".webm") else parser.screenshots
-            require(links[side + "_url"] in media, "Missing rendered attachment")
-        if {"before_url", "after_url"} <= links.keys():
-            require(
-                links["before_url"] != links["after_url"] and not parser.errors(ticket["comparison"], links),
-                "Check rendered comparison slots",
-            )
+        kinds = {case: "recordings" if p.suffix in (".mp4", ".mov", ".webm") else "screenshots"
+                 for case, p in captures.items()}
+        require(len({urlsplit(url).path for url in links.values()}) == len(links)
+                and not parser.errors(kinds), "Check rendered attachments and their labels")
 
 
 def video_input(source):
@@ -298,68 +258,6 @@ def inspect_video(source):
     )
 
 
-def clip_video(source, output, start, end, fps):
-    require(0 <= start < end and math.isfinite(end), "Invalid clip bounds")
-    require(output.suffix == ".mp4" and not output.exists() and not output.is_symlink(), "Use a new MP4")
-    info = probe_video(source)
-    stream = info["streams"][0]
-    require("duration" in info["format"], "Clipping requires a known source duration")
-    require(
-        end <= float(info["format"]["duration"])
-        and ("duration" not in stream or end <= float(stream["duration"])),
-        "Clip exceeds source duration",
-    )
-    if fps is None:
-        # Preserve a uniform source rate. Sparse simulator recordings need a presentation grid.
-        uniform = stream["r_frame_rate"] == stream["avg_frame_rate"]
-        require(
-            not uniform or stream["r_frame_rate"] != "0/0", "Supply a presentation rate for untimed video"
-        )
-        fps = Fraction(stream["r_frame_rate"]) if uniform else 30
-    require(1 <= fps <= 120, "Use a presentation rate between 1 and 120 fps")
-    length = end - start
-    require(length >= 1 / fps, "Clip is shorter than one presentation frame")
-    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-        clip = Path(tmp) / "clip.mp4"
-        # Sample before trimming so a still frame held across the start boundary survives.
-        subprocess.run(
-            video_input(source)
-            + [
-                "-vf",
-                f"fps={fps}:start_time=0:round=up",
-                "-ss",
-                str(start),
-                "-t",
-                str(length),
-                "-map",
-                "0:v:0",
-                "-map",
-                "0:a?",
-                "-fps_mode",
-                "passthrough",
-                "-c:v",
-                "libx264",
-                "-crf",
-                "16",
-                "-c:a",
-                "aac",
-                str(clip),
-            ],
-            check=True,
-            timeout=300,
-        )
-        result = inspect_video(clip)
-        tolerance = float(1 / fps) + 0.001
-        require(
-            result["duration"] is not None
-            and abs(result["duration"] - length) <= tolerance
-            and abs(result["frames"] / fps - length) <= tolerance,
-            "Clip duration differs from requested window",
-        )
-        os.link(clip, output)
-        return result
-
-
 def review(args):
     source = args.source
     if args.action == "verify-upload":
@@ -382,8 +280,6 @@ def review(args):
     if args.action == "inspect":
         return inspect_video(source)
     output = args.output.absolute()
-    if args.action == "clip":
-        return clip_video(source, output, args.start, args.end, args.fps)
     cmd = video_input(source)
     require(math.isfinite(args.interval) and args.interval > 0, "Use a positive frame interval")
     output.mkdir()
@@ -429,16 +325,11 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description="Prepare private review evidence")
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("inspect", "frames", "clip", "verify-upload"):
+    for action in ("inspect", "frames", "verify-upload"):
         sub = commands.add_parser(action)
         sub.add_argument("source", type=Path)
-        if action in ("frames", "clip"):
-            sub.add_argument("output", type=Path)
-        if action == "clip":
-            sub.add_argument("--fps", type=int, help="Sample sparse recordings at this presentation rate")
-            sub.add_argument("--start", type=float, required=True)
-            sub.add_argument("--end", type=float, required=True)
         if action == "frames":
+            sub.add_argument("output", type=Path)
             sub.add_argument("--interval", type=float, required=True)
         if action == "verify-upload":
             sub.add_argument("url")

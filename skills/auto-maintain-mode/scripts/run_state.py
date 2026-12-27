@@ -141,7 +141,7 @@ class RunState:
         kind = event["kind"]
         if kind == "pr":
             self.publish(event)
-            if "before_url" in event:
+            if event.get("comparison_urls"):
                 self.media[cycle] = key
         elif kind == "media_update":
             previous = self.media.get(cycle)
@@ -154,16 +154,13 @@ class RunState:
                 edit
                 and edit["number"] == event["number"]
                 and edit["head"] == self.prs[cycle]["head"]
-                and all(
-                    event[side] == edit.get(side, self.events[previous][side])
-                    for side in ("before_url", "after_url")
-                ),
-                "Record the exact PR edit readback before replacing comparison links",
+                and event["comparison_urls"] == edit.get("comparison_urls"),
+                "Record the exact PR edit readback before replacing comparison link",
             )
             text_field(event, "reason")
             text_field(event, "evidence")
             require(
-                any(event[field] != self.events[previous][field] for field in ("before_url", "after_url")),
+                event["comparison_urls"] != self.events[previous]["comparison_urls"],
                 "No media changed",
             )
             self.media[cycle] = key
@@ -408,9 +405,9 @@ class RunState:
         require(
             all(
                 readback.get(k) == event.get(k)
-                for k in ("number", "base", "head", "parent", "tree", "before_url", "after_url")
+                for k in ("number", "base", "head", "parent", "tree", "comparison_urls")
             ),
-            "PR fields or comparison links differ from the confirmed readback",
+            "PR fields or comparison link differ from the confirmed readback",
         )
         require(
             (event["parent"], event["tree"]) == (proof["parent"], proof["verified"]),

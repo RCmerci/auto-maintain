@@ -14,6 +14,7 @@ from constraints import (
     canonical,
     digest,
     instant,
+    maintenance_root,
     oid,
     read_input,
     require,
@@ -308,7 +309,8 @@ def execute(ticket, location):
     fingerprint = ticket.pop("fingerprint")
     require(digest(canonical(ticket)) == fingerprint, "Changed handoff")
     require(ticket["tools"] == fingerprints(), "Publication helper changed")
-    folder = Path.home() / ".local/state/auto-maintain/publications" / fingerprint
+    folder = maintenance_root() / "publications" / fingerprint
+    require(folder.resolve() == folder, "Redirected publication storage")
     receipt = folder / "receipt.json"
     try:
         folder.mkdir(mode=0o700, parents=True)

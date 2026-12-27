@@ -40,20 +40,21 @@ The verifier challenges assumptions shared by the implementation and the replay.
 
 ## Capture on the VM
 
-Use the capture procedure for visual evidence. For text or data, keep the original observations and share a sanitized comparison.
+Workers use the pinned [before-after skill](../../before-after/SKILL.md) on the VM for capture and presentation. Follow that skill for alignment, side-by-side layout, titles and styling. For text or data, keep the original observations and share a sanitized comparison.
 
-1. Put the user action, fixture, expected outcome, capture format, and delivery route in each relevant brief. Capture only the product window after login. Keep private content out of shared artifacts.
+1. Put the user action, fixture, expected outcome, capture format, and delivery route in each relevant brief. Capture only the product after login. For full-display recording on a dedicated VM, follow the [Spacesd guide](../../before-after/references/spacesd.md) and ensure only the app is visible.
 2. Assign a persistent private directory outside the checkout, keyed by run ID and cycle number. Give each role a separate output folder. Keep the files until delivery is confirmed.
 3. Have the investigator or read-only baseline worker capture `before` on the confirmed parent SHA. A fresh verifier captures `after` on the [frozen candidate](candidate-tree.md). Match initial state, data, viewport, environment, and input. For different VMs, share approved copies and confirm comparable environments.
 4. Record both identifiers, the scenario, replay steps, and file locations. Inspect the actual captures. Recapture a changed side if its revision changes. Never reconstruct a missing failure with a mockup.
+5. The verifier [renders one bundle per case](../../before-after/SKILL.md#auto-maintain-verifier) and returns the receipt digest and private paths. The leader checks every finished comparison against its original captures. Missing or misleading output blocks acceptance. Return corrections to the verifier. If either side changes, regenerate the comparison.
 
 | Change | Evidence for the reviewer |
 | --- | --- |
 | Every code change | Actual operations, matched observations, expected result and supporting evidence. Include an inline summary in the PR. |
-| User-perceptible change affecting an app | Mandatory Before and After app screenshots for a stable symptom or paired real-time screen recordings spanning the same trigger and outcome for transient behavior. This includes internal defects users notice on reopen, sync or interaction. |
+| User-perceptible change affecting an app | Require a finished `before-after` comparison. Use PNG for a stable symptom, animated WebP for discrete checkpoints or real-time MP4 spanning the same trigger and outcome for transient behavior. This includes internal defects users notice on reopen, sync or interaction. |
 | CLI, API, or headless defect | Compare terminal output, actual responses or persisted state with the same input. |
 | Performance | Report comparable measurements, units, sample counts, variation, absolute results and relative change when defined. Use a chart if it clarifies the comparison. |
-| Perceptible app latency | Include real-time clips from input to usable result. Record separately from benchmark samples. |
+| Perceptible app latency | Require a real-time MP4 comparison from input to usable result. Keep recording separate from benchmark samples. |
 
 ## Hand off a bug replay
 
@@ -70,25 +71,22 @@ If a detector exits zero when it finds the bug, label it as reproduction evidenc
 
 ## Deliver to GitHub
 
-- The verifier reports the checks performed and any gaps. The leader assembles the comparison under [evidence ownership](worker-protocol.md#evidence-ownership) and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.
+- The verifier reports the checks performed and any gaps. The leader [reviews](worker-protocol.md#evidence-ownership) the finished comparison against both originals and approves only evidence that supports the claim. Exclude secrets, private data, unrelated windows, and machine paths from shared material.
 - For text comparisons, put the observed values directly under **Before / After** in the PR's verification section. A chart rendered from measured values can also be included inline. Keep source data in the cycle directory.
-- The leader checks privacy, decides which captures may be shared and names the exact files and digests. Keep the originals private. Use the [leader](publication.md#attachments) for GitHub PR description attachments only. Never commit captures on any branch.
-- For a user-perceptible app change, use standalone **Before** and **After** labels, table headers or labels followed by a colon. Caption the same action and both outcomes. Require the matching app screenshots or playable recordings. Check the rendered PR and inspect both as a reviewer. A file digest verifies bytes only.
+- The leader checks privacy and approves the exact output file and digest. Keep the originals private. Use the [leader](publication.md#attachments) for GitHub PR description attachments only. Never commit captures on any branch.
+- For a user-perceptible app change, attach each reviewed `before-after` output under its [case heading](publication.md#attachments). Explain the action and both outcomes. Open the rendered PR as a reviewer and check that the comparison is readable and plays correctly. Keep raw captures private.
 - On a partial upload or inaccessible link, preserve the evidence, read the PR and hold stack advancement. [Record replacements](run-tools.md#replace-comparison-links) after verification. Keep the private paths, PR reference and replay steps in the cycle record.
 
 ## Private media tools
 
-Use the bundled Python script on reviewed captures in a private directory. Video operations require FFmpeg and ffprobe. Use a fresh output directory or MP4 path.
+Use the bundled Python script on reviewed captures in a private directory. Video operations require FFmpeg and ffprobe. Use a fresh directory for review frames. Only the verifier trims or aligns clips through `before-after`.
 
 ```sh
 python3 "$tools/media.py" inspect capture.mp4
 python3 "$tools/media.py" frames capture.mp4 frames --interval 2
-python3 "$tools/media.py" clip capture.mp4 excerpt.mp4 --start 12 --end 49 --fps 10
-python3 "$tools/media.py" verify-upload excerpt.mp4 "$url" --host "$host" --sha256 "$digest" --redirect-host "$approved_host"
+python3 "$tools/media.py" verify-upload comparison.mp4 "$url" --host "$host" --sha256 "$digest" --redirect-host "$approved_host"
 ```
 
 `inspect` reports the digest, stream, decoded frame count, duration and packet timestamp anomalies. If the container omits the duration, `inspect` and `verify-upload` report `null` for that field. Both still require decoded frames. Reordered presentation timestamps alone do not prove a bad capture. Review frames and the contact sheet against the original.
-
-Clipping requires a known source duration. Clips use the uniform source rate or sample variable-rate recordings at 30 fps. Use `--fps` to select a rate from 1 to 120. Sampling before trimming preserves a still frame across the start boundary. Keep the entire interval inside the source and allow at least one frame. The tool checks decoded frame count and duration within one frame plus 1 ms before saving the clip. Check playback, privacy and comparability before approving the exact bytes.
 
 For published recordings, use `verify-upload` once per attachment. Supply only authorized redirect hosts, one flag per host. The command checks the downloaded bytes against the approved file and runs the same full decode as `inspect` on that file. Review the returned `video` timing and frame counts. Avoid a second raw FFmpeg decode. Probe and decode diagnostics include a line count, a short sample and a private log path. Inspect relevant lines locally and remove the log after review. Check actual in-page playback separately.

@@ -22,7 +22,7 @@ class Analysis(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name).resolve()
-        self.root = self.home / "auto-maintain/current"
+        self.root = self.home / "auto-maintain/runs/current"
         self.root.mkdir(parents=True, mode=0o700)
         self.path = self.root / "run.json"
         self.data = {
@@ -64,6 +64,30 @@ class Analysis(unittest.TestCase):
             return
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def test_leader_and_analyzer_share_state_layout(self):
+        self.home = self.home / "state with spaces"
+        self.root = self.home / "auto-maintain/runs/current"
+        self.path = self.root / "run.json"
+        ctx = self.data["context"]
+        ctx.update(base="b" * 40, authorization="Offline test")
+        subprocess.run(
+            [SCRIPT.parents[2] / "auto-maintain-mode/scripts/leader.py", "run-manifest", "init", self.root],
+            input=json.dumps(ctx), text=True, check=True, env=dict(os.environ, XDG_STATE_HOME=str(self.home)),
+        )
+        self.rollout()
+        self.assertEqual(self.invoke(SESSION)["run"]["run_id"], "current")
+        self.assertEqual(self.invoke()["run"]["run_id"], "current")
+        self.assertTrue((self.home / "auto-maintain-analyze/history.sqlite3").is_file())
+
+    def test_reject_nonstandard_journal_layout(self):
+        self.root = self.home / "auto-maintain/current"
+        self.root.mkdir(mode=0o700)
+        self.path = self.root / "run.json"
+        self.write()
+        self.rollout()
+        self.invoke(SESSION, fail=True)
+        self.invoke(fail=True)
 
     def test_empty(self):
         self.write()

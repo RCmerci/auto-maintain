@@ -176,7 +176,9 @@ class MaintenanceTest(unittest.TestCase):
         )
         skill = Path("skills/auto-maintain-testing-mode/SKILL.md")
         leader = Path("skills/auto-maintain-mode/SKILL.md")
-        for file in (skill, leader):
+        media = Path("skills/before-after/SKILL.md")
+        renderer = Path("skills/before-after/scripts/compare.py")
+        for file in (skill, leader, media, renderer):
             (self.repo / file.parent).mkdir(parents=True)
             (self.repo / file).write_text("first")
         first = self.commit(self.repo)
@@ -192,6 +194,10 @@ class MaintenanceTest(unittest.TestCase):
         install("retry", first, expected=128)
         (self.root / "offline").rename(self.repo)
         self.assertEqual((install("retry", first) / ".pi" / skill).read_text(), "first")
+        self.assertEqual((a / ".pi" / media).read_text(), "first")
+        self.assertEqual((a / ".pi" / renderer).read_text(), "first")
+        (a / ".pi" / renderer).unlink()
+        self.assertIn("Modified or missing", install("run A", first, expected=1))
         (b / ".pi" / skill).write_text("local edit")
         self.assertIn("Modified or missing", install("run B", second, expected=1))
         self.assertEqual((b / ".pi" / skill).read_text(), "local edit")

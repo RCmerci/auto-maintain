@@ -1,0 +1,29 @@
+// Wire-compatible subset of cua.env.v1 StreamService at trycua/cua fca2193.
+syntax = "proto3";
+package cua.env.v1;
+
+message MediaTarget { string display_id = 1; }
+enum Codec { UNSPECIFIED = 0; H264 = 1; }
+enum Policy { DEFAULT_POLICY = 0; VIEW_ONLY = 1; }
+enum Geometry { DEFAULT_GEOMETRY = 0; OBSERVE_ONLY = 1; }
+
+message OpenMediaRequest {
+  MediaTarget target = 1;
+  repeated Codec codecs = 2;
+  uint32 max_fps = 3;
+  uint32 bitrate_kbps = 5;
+  Policy policy = 6;
+  Geometry geometry_control = 7;
+}
+message OpenMediaResponse {
+  string media_session_id = 1;
+  string ws_path = 4;
+  Codec codec = 6;
+  uint32 wire_version = 13;
+}
+message CloseMediaRequest { string media_session_id = 1; }
+message CloseMediaResponse {}
+service StreamService {
+  rpc OpenMedia(OpenMediaRequest) returns (OpenMediaResponse);
+  rpc CloseMedia(CloseMediaRequest) returns (CloseMediaResponse);
+}

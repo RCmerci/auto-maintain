@@ -1,35 +1,61 @@
 # auto-maintain
 
-[Auto Maintain Mode](skills/auto-maintain-mode/SKILL.md) coordinates time-boxed repository maintenance from a Codex chat. Read-only discovery explores risks across the repository. Each implementation cycle with verified changes opens one ready-for-review GitHub PR. The next PR targets the preceding PR's branch. The leader never merges the stack.
+[Auto Maintain Mode](skills/auto-maintain-mode/SKILL.md) coordinates time-boxed repository maintenance from a local agent session. Read-only discovery explores risks across the repository. Each implementation cycle with verified changes opens one ready-for-review GitHub PR. The next PR targets the preceding PR's branch. The leader never merges the stack.
 
 The agent decides what to investigate, what counts as evidence, whether to accept a change and which actions the user authorized. Scripts execute explicit requests, enforce constraints and preserve observations. Start with the [operator guide](skills/auto-maintain-mode/references/run-tools.md) and the [operation inventory](docs/operations.md).
 
 ## Install the leader and analyzer
 
-From the repository root, link both skills into your Codex skills directory.
+Use the skill directory recognized by your agent. Set `skills_dir` to its absolute path, then run the commands below from the repository root. If your agent loads skills from a checkout, point it at this repository's `skills/` directory instead. Keep the analyzer, leader and `before-after` directories together in the checkout. The analyzer imports leader scripts. For visual evidence, the leader verifies receipts with the same version of `before-after` as the VM.
+
+The examples use `$skill-name`. Use your agent's invocation syntax. Resolve bundled files relative to the loaded `SKILL.md`.
 
 ```sh
-skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
+: "${skills_dir:?Set skills_dir to your agent skills directory}"
 mkdir -p "$skills_dir"
 ln -s "$PWD/skills/auto-maintain-mode" "$skills_dir/"
 ln -s "$PWD/skills/auto-maintain-analyze" "$skills_dir/"
 ```
 
-Use [Auto Maintain Analyze](skills/auto-maintain-analyze/SKILL.md) with `$auto-maintain-analyze <session-id>` or a private run directory. The analyzer traces token use, elapsed time and avoidable blocking to specific auto-maintain rules or tools. It saves one local measurement profile per run under `$XDG_STATE_HOME/auto-maintain-analyze/`, defaulting to `~/.local/state/auto-maintain-analyze/`. It leaves the source run and skill untouched.
+Use [Auto Maintain Analyze](skills/auto-maintain-analyze/SKILL.md) with a private run directory from any leader. Session ID lookup requires a local Codex transcript. The analyzer traces token use, elapsed time and avoidable blocking to specific auto-maintain rules or tools. It leaves the source run and skill untouched.
 
 The analyzer automatically compares against the latest eligible earlier snapshot on the same repository and branch. Use `$auto-maintain-analyze --history` to list snapshots, `$auto-maintain-analyze <session-id> --baseline <older-id>` to choose a baseline, or `$auto-maintain-analyze --compare <older-id> <newer-id>` to compare saved profiles without the original logs. Comparisons use the same elapsed time from each start, match completed tasks by phase and mode, and omit rates with incomplete evidence. Refresh active runs after completion.
+
+## Compare screenshots and recordings
+
+Auto Maintain provisions the [Before & After skill](skills/before-after/SKILL.md) on worker VMs. Workers capture and render one comparison per visual case. The leader verifies each receipt and publishes only approved outputs. Both hosts need `uv` and Pillow for visual evidence, plus FFmpeg and ffprobe for video. For standalone use, link it from the repository root.
+
+```sh
+: "${skills_dir:?Set skills_dir to your agent skills directory}"
+mkdir -p "$skills_dir"
+ln -s "$PWD/skills/before-after" "$skills_dir/"
+```
+
+Use `$before-after` to compare two UI states as a PNG, MP4, or animated WebP. On a dedicated Cua macOS guest, [record the display with Spacesd](skills/before-after/references/spacesd.md). Keep captures outside the checkout.
+
+## Local state
+
+Each host uses its absolute `XDG_STATE_HOME`. An unset, empty or relative value falls back to `$HOME/.local/state`. Use a canonical directory outside the checkout. Keep the same state root for the lifetime of a run, including retries.
+
+| Data | Path under the state root |
+| --- | --- |
+| [Leader journal](skills/auto-maintain-mode/references/run-tools.md#leader-journal) and Analyzer input | `auto-maintain/runs/<run_id>/run.json` |
+| Publication receipt on the host that performed the action | `auto-maintain/publications/<fingerprint>/receipt.json` |
+| Analyzer profiles | `auto-maintain-analyze/history.sqlite3` |
+
+The tools use only these locations. They do not migrate existing files. Reconcile pending writes before changing the state root.
 
 ## Prerequisites
 
 - Use Python 3.9+ and Git on both Unix hosts. The leader needs an authenticated GitHub CLI with `gh api --paginate --slurp` support for read-only stack inspection.
 - The leader runs inside Herdr with `herdr`, `herdr-leader-mode` and `reflect`.
 - A verified Herdr VM runs pi workers with an isolated checkout and `poteto-mode` including its `worker.md`. The VM publisher only commits locally. The [local leader](skills/auto-maintain-mode/SKILL.md#publication-plan) privately fetches the verified commit and performs all GitHub updates with its own `gh` and active login.
-- Before discovery, Codex [pins the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub in a separate pi workspace for each run on each VM. Resuming a run reuses the recorded commit. The VM also needs the [pstack skills used by the selected mode](docs/worker-modes.md).
+- Before discovery, the leader [pins the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub in a separate pi workspace for each run on each VM. Resuming a run reuses the recorded commit. The VM also needs the [pstack skills used by the selected mode](docs/worker-modes.md).
 - [Exercise the affected interface](skills/auto-maintain-mode/references/product-evidence.md#exercise-the-running-app). Use the running app for app behavior. For non-GUI work, verify the actual CLI, API, service, build or test path. For approved captures, the leader needs `gh pr create --attach` or `gh pr edit --attach` for the selected operation and `curl` for readback. [Attach media to the PR description](skills/auto-maintain-mode/references/publication.md#attachments) only. Keep captures outside all Git repositories.
 
 ## Run
 
-In Codex, use `$auto-maintain-mode <duration> [repo-url]`. Run inside the target checkout to use its `origin`, or supply a GitHub URL from any directory.
+Use `$auto-maintain-mode <duration> [repo-url]`. Run inside the target checkout to use its `origin`, or supply a GitHub URL from any directory.
 
 ```text
 $auto-maintain-mode 5hours
@@ -42,7 +68,7 @@ The leader saves cycle notes and the final reflection in the [private local jour
 
 ### During a run
 
-Send either [chat command](skills/auto-maintain-mode/SKILL.md#in-run-chat-commands) in the same Codex conversation. The leader replies and immediately continues the current work.
+Send either [chat command](skills/auto-maintain-mode/SKILL.md#in-run-chat-commands) in the same agent conversation. The leader replies and immediately continues the current work.
 
 | Message | Effect |
 | --- | --- |
@@ -69,4 +95,4 @@ On the VM, isolate each task's disposable work from its evidence. Use the [candi
 
 ## Test the protocols
 
-Run `python3 -B -m unittest discover -s tests` from the repository root. The offline tests exercise isolation, replay drift, recovery, stack inspection and local cycle notes using temporary Git repositories and local bare remotes. Test doubles stand in for GitHub, attachment downloads, SSH and Herdr. No account, active VM or external publication is required.
+Install `uv`, FFmpeg with libx264 and ffprobe. Run `uv run --no-project skills/before-after/scripts/compare.py --help` once to cache Pillow. Run `python3 -B -m unittest discover -s tests` from the repository root. The offline tests exercise isolation, replay drift, recovery, stack inspection and local cycle notes using temporary Git repositories and local bare remotes. Test doubles stand in for GitHub, attachment downloads, SSH and Herdr. No account, active VM or external publication is required.

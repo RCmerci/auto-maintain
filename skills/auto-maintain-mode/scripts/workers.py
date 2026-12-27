@@ -44,20 +44,32 @@ def brief(state, spec):
         f"Read {p}/worker.md before anything else.",
         f"Use $poteto-mode from {p}/SKILL.md for this task.",
     ]
+    capture = spec.get("capture", "none")
+    path = Path(spec["workspace"])
+    if mode or capture != "none":
+        require(path.name == state.run["skills_sha"], "Use the pinned specialist workspace")
     if mode:
-        pin = state.run["skills_sha"]
-        path = Path(spec["workspace"])
-        require(path.name == pin, "Use the pinned specialist workspace")
         lines.append(
             f"Read {path}/.pi/skills/auto-maintain-{mode}-mode/SKILL.md. Follow the {role} section only. "
             "Supply only your role's share of the cycle evidence."
         )
-    capture = spec.get("capture", "none")
     require(
         capture in ("none", "screenshots", "recordings")
         and (capture == "none" or role in ("investigate", "baseline", "verify") and spec.get("app")),
         "Conflicting capture assignment",
     )
+    if capture != "none":
+        lines.append(f"Use the before-after skill at {path}/.pi/skills/before-after/SKILL.md on this VM.")
+        if role == "verify":
+            lines.append(
+                "Capture After on the frozen candidate. Use the approved Before capture to produce and "
+                "inspect the side-by-side comparison. Follow the skill for trimming, layout, title and styling. "
+                f"Run compare.py with --context {label(state.run['run_id'])} {label(spec['cycle'])} "
+                f"{label(spec['task'])} CASE for each visual case. Replace CASE with the assigned case ID. "
+                "Return each private bundle and the SHA-256 of its <output>.json receipt. Report missing inputs."
+            )
+        else:
+            lines.append("Capture Before on the recorded parent and retain the original for the verifier.")
     if role == "publish":
         require(not spec.get("app"), "No app operations in a publisher brief")
     lines.extend(
@@ -213,6 +225,7 @@ def start(state, spec, record, root):
             "leases",
             "paths",
             "mode",
+            "capture",
             "item",
             "uses",
         )

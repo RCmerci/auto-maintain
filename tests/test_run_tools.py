@@ -216,46 +216,5 @@ print("200")
         self.cli("media", "frames", source, output, "--interval", "0.5")
         self.assertTrue((output / "sheet.jpg").is_file())
         self.assertEqual(len(list(output.glob("frame-*.jpg"))), 4)
-        clip = self.root / "clip.mp4"
-        self.cli("media", "clip", source, clip, "--start", "0.5", "--end", "1.5")
-        self.assertEqual(self.cli("media", "inspect", clip)["frames"], 8)
-        self.cli("media", "clip", source, clip, "--start", "0", "--end", "1", ok=False)
-        self.cli("media", "clip", source, self.root / "bad.mp4", "--start", "2", "--end", "1", ok=False)
-
-        for start, end in (("1", "9"), ("4", "7")):
-            bad = self.root / "out-of-bounds.mp4"
-            self.cli("media", "clip", source, bad, "--start", start, "--end", end, ok=False)
-            self.assertFalse(bad.exists())
-
-    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
-    def test_sparse_clips_cover_exact_window(self):
-        source = self.root / "sparse.mp4"
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=s=128x96:r=10:d=9",
-                "-vf",
-                "select='eq(n,0)+eq(n,40)+eq(n,80)+eq(n,89)'",
-                "-fps_mode",
-                "vfr",
-                "-c:v",
-                "libx264",
-                "-bf",
-                "0",
-                source,
-            ],
-            check=True,
-        )
-        for begin, end in ((1, 3), (2, 7), (4, 6)):
-            for rate in ([], ["--fps", "10"]):
-                with self.subTest(begin=begin, end=end, rate=rate):
-                    out = self.root / f"clip-{begin}-{len(rate)}.mp4"
-                    stats = self.cli(
-                        "media", "clip", source, out, "--start", str(begin), "--end", str(end), *rate
-                    )
-                    self.assertAlmostEqual(stats["duration"], end - begin, delta=0.04)
+        self.cli("media", "clip", source, self.root / "clip.mp4", "--start", "0", "--end", "1", ok=False)
+        self.assertFalse((self.root / "clip.mp4").exists())

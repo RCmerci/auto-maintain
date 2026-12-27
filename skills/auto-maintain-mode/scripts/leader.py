@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app_evidence import check_app_evidence, check_urls
-from constraints import instant, parse_object, read_input, require
+from constraints import check_run_path, file_digest, instant, parse_object, read_input, require
 from operations import TOOLS, fingerprints
 from report import metrics, progress, reconcile
 from run_state import RunState, context
@@ -29,7 +29,11 @@ def save(path, state):
 
 def tool_ids():
     names = sorted(p.name for p in TOOLS.iterdir() if p.suffix in (".py", ".sh"))
-    return fingerprints(TOOLS, names)
+    ids = fingerprints(TOOLS, names)
+    renderer = TOOLS.parents[1] / "before-after/scripts/compare.py"
+    if renderer.is_file():
+        ids["before-after/compare.py"] = file_digest(renderer)
+    return ids
 
 
 def main():
@@ -93,10 +97,13 @@ def main():
     op = getattr(args, "operation", None)
     if op == "init":
         journal = context(read_input())
+        check_run_path(root, journal["context"]["run_id"])
         journal["tools"] = tool_ids()
         RunState(journal)
-        root.mkdir()
+        root.mkdir(parents=True)
         (root / "tmp/helpers").mkdir(parents=True)
+    else:
+        check_run_path(root, root.name)
     require(
         root.is_dir()
         and not root.is_symlink()
@@ -111,6 +118,7 @@ def main():
             save(path, journal)
             return
         journal = parse_object(path.read_text())
+        require(journal["context"]["run_id"] == root.name, "Journal run ID differs from directory name")
         if op == "show":
             print(json.dumps(journal, ensure_ascii=False, indent=2))
             return
@@ -134,7 +142,7 @@ def main():
                 state, event, getattr(args, "prose_repo", None), getattr(args, "prose_vm", None)
             )
             if event["kind"] == "media_update":
-                check_urls(event, state.run["host"])
+                check_urls(event, state.run["host"], state.events[state.verified[event["cycle"]]]["comparisons"])
                 errors = comparison_errors(state, event["cycle"], github_api(state.run))
                 require(not errors, f"Cannot replace media: {errors}")
             if event["kind"] == "resume":
@@ -165,7 +173,7 @@ def main():
         elif args.command == "record-pr":
             steps = state.publication[args.cycle]
             readback = dict(steps["create"], **steps.get("edit", {}))
-            fields = ("number", "base", "parent", "tree", "head", "before_url", "after_url")
+            fields = ("number", "base", "parent", "tree", "head", "comparison_urls")
             record(
                 args.cycle + "-pr",
                 dict(kind="pr", cycle=args.cycle, **{k: readback[k] for k in fields if k in readback}),

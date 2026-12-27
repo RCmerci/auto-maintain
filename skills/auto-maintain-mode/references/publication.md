@@ -29,6 +29,8 @@ Include only authorized actions. Record `resume` only when authorized. Set `redi
 {"action":"commit","authorization":"vm-grant","location":"vm","actor":"publisher","repo":"/vm/checkout","message":"Stop canceled results from reappearing"}
 ```
 
+The executing host stores the receipt at `auto-maintain/publications/<fingerprint>/receipt.json` under its absolute `XDG_STATE_HOME`, falling back to `$HOME/.local/state` for unset, empty or relative values. Keep that root stable across retries. If it changes, reconcile the actual operation before retrying.
+
 Each request requires `action`, `authorization`, `location`, `actor` and absolute `repo` on that host. Use the exact commit ID returned by the VM throughout.
 
 | Action | Additional fields | Readback |
@@ -45,17 +47,21 @@ Check the rendered result and reviewer access before accepting it. After approva
 
 Keep reviewed images and recordings outside every Git repository. Never create an evidence branch. Only the leader may attach the approved files to the PR description. Stage private copies on that host and verify their digests. Check [gh pr create](https://cli.github.com/manual/gh_pr_create) and [gh pr edit](https://cli.github.com/manual/gh_pr_edit) separately for `--attach` support. Missing capability stops that action.
 
-Use a `media` map from `before` and `after` to objects with absolute `path` and `sha256` from the reviewed comparison. Use distinct paths and bytes. The executor copies them into a private temporary directory with the slot name and lowercase suffix. Use each relative path once under an explicit slot heading in the approved body. For example, the description of a stable change may contain these lines.
+On creation, supply one `media` entry per approved case. Each entry has the absolute `path` of the output in the case directory and the exact `sha256` from `receipt.output`. Use the case ID as the key. The executor stages each output as the case ID plus its lowercase suffix. Keep inputs and receipts private.
+
+Use a separate heading for each case. Include its ID exactly after `Comparison:` when publishing multiple cases. For a single case, `### Comparison` is sufficient. Reference each staged filename once. For example, the following sections show a stable change and a recording.
 
 ```markdown
-### Before
-![Canceled results returned](./before.png)
+### Comparison: search
+![Clearing stale results](./search.png)
 
-### After
-![The results stayed clear](./after.png)
+### Comparison: cancel
+![](./cancel.mp4)
 ```
 
-Use playable recordings for temporal effects. For a later warning or counterexample, the leader chooses the exact affected PRs and composes each complete replacement body. Check the prior raw body digest and preserve the other sections. A new `counterexample` slot requires its own label, file and approval. Keep the original approved files at their recorded paths for the entire stack. For new and retained attachments, both publication readback and inspection verify the approved bytes, media signature, reviewer download path and rendered placement. Retained attachments are downloaded for comparison and never reuploaded. The leader assesses privacy, relevance and playback.
+For a sequence of checkpoints, use the case ID with the `.webp` suffix. On edits, keep every unchanged URL in the body and provide only the files being reattached. The approved output bytes must stay identical. The reader matches signed video players by asset ID without exposing signed URLs.
+
+For a later warning or counterexample, the leader chooses the exact affected PRs and composes each complete replacement body. Check the prior raw body digest and preserve the other sections. A new `counterexample` slot requires its own **Counterexample** label, file and approval. It may use a different medium from the comparison. Keep the original approved files at their recorded paths for the entire stack. For new and retained attachments, both publication readback and inspection verify the approved bytes, media signature, reviewer download path and rendered placement. Retained attachments are downloaded for comparison and never reuploaded. The leader assesses privacy, relevance and playback.
 
 ## Interruption
 

@@ -354,7 +354,6 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
             self.assertEqual(self.cli(*args)["status"], "exited")
 
     def test_status_records_every_read_and_reuses_unchanged_archive(self):
-        self.run = self.run.rename(self.root / self.ctx["run_id"])
         self.worker_call("start")
         first = self.worker_call("status")
         self.assertEqual(self.worker_call("status"), first)
@@ -457,6 +456,20 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.assertIn("blocking findings", reader)
         self.assertIn(checks["tap"], reader)
         self.assertNotIn(other, reader)
+
+    def test_visual_evidence_briefs(self):
+        self.candidate()
+        self.checklist(timing_sensitive=False)
+        skill = self.request["workspace"] + "/.pi/skills/before-after/SKILL.md"
+        for phase in ("baseline", "investigate", "verify"):
+            options = {} if phase == "baseline" else dict(mode="bugfix", item="tap")
+            for capture in ("screenshots", "recordings"):
+                prompt = self.worker_call("brief", phase=phase, app="Tap", capture=capture, **options)["brief"]
+                self.assertIn(skill, prompt)
+                self.assertIn("After" if phase == "verify" else "Before", prompt)
+                self.assertEqual("side-by-side" in prompt, phase == "verify")
+            self.assertNotIn("before-after", self.worker_call("brief", phase=phase, app="Tap", **options)["brief"])
+        self.worker_call("brief", capture="screenshots", app="Tap", workspace="/wrong", ok=False)
 
     def test_specialist_brief_limits_evidence_and_mode(self):
         self.candidate()

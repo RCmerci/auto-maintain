@@ -39,7 +39,8 @@ class Sandbox(unittest.TestCase):
             GIT_AUTHOR_EMAIL="a@example.invalid",
             GIT_COMMITTER_EMAIL="a@example.invalid",
         )
-        self.run = self.root / "run"
+        self.env["XDG_STATE_HOME"] = str(self.root / "state")
+        self.run = self.root / "state/auto-maintain/runs/demo"
         self.repo = self.root / "repo"
         self.repo.mkdir()
         self.git("init", "-q", "-b", "main")
@@ -104,6 +105,18 @@ class Sandbox(unittest.TestCase):
 class Operations(Sandbox):
     def ops(self, action, ok=True, **kw):
         return self.cli("operations", action, data=dict(repo=str(self.repo), **kw), ok=ok)
+
+    def test_journal_location_follows_state_home_and_run_id(self):
+        for target in (self.root / "other", self.run.parent / "mismatch"):
+            self.cli("leader", "run-manifest", "init", target, data=self.ctx, ok=False)
+            self.assertFalse(target.exists())
+        for index, value in enumerate(("", "relative")):
+            self.env["XDG_STATE_HOME"] = value
+            name = f"fallback-{index}"
+            target = self.root / ".local/state/auto-maintain/runs" / name
+            self.cli("leader", "run-manifest", "init", target, data=dict(self.ctx, run_id=name))
+            self.assertTrue((target / "run.json").is_file())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o700)
 
     def test_clock_and_repo_identity(self):
         for bad in ("0h", "-5m", "1hrubbish", "1.5m"):

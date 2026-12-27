@@ -51,15 +51,15 @@ def github_api(run):
 
 def comparison_errors(state, cycle, api):
     event = state.prs[cycle]
-    links = state.events[state.media[cycle]]
-    kind = state.events[state.verified[cycle]]["comparison"]["kind"]
+    links = state.events[state.media[cycle]]["comparison_urls"]
+    comparisons = state.events[state.verified[cycle]]["comparisons"]
     pr = api(f"/pulls/{event['number']}", "-H", "Accept: application/vnd.github.html+json")
     if pr["number"] != event["number"] or pr["head"]["sha"] != event["head"]:
         return ["Comparison belongs to a different PR or head"]
-    parser = ComparisonHTML()
+    parser = ComparisonHTML(links)
     parser.feed(pr.get("body_html") or "")
     parser.close()
-    return parser.errors(kind, links)
+    return parser.errors({case: item["receipt"]["kind"] for case, item in comparisons.items()})
 
 
 def inspect_stack(state, resume=None):

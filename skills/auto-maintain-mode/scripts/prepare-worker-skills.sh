@@ -22,7 +22,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 workspace="$run_dir/worker-skills/$sha"
 project="$workspace/.pi"
 source_url=https://github.com/RCmerci/auto-maintain.git
-specialists=':(glob)skills/auto-maintain-*-mode/**'
+set -- ':(glob)skills/auto-maintain-*-mode/**' skills/before-after
 
 if ! test -e "$workspace"; then
     mkdir -p "$run_dir/worker-skills"
@@ -30,7 +30,7 @@ if ! test -e "$workspace"; then
     trap 'rm -rf "$staging"' EXIT
     git init -q "$staging"
     git -C "$staging" fetch -q --depth=1 --no-tags "$source_url" "$sha:refs/auto-maintain/pin"
-    git -C "$staging" restore --source="$sha" --staged --worktree -- "$specialists"
+    git -C "$staging" restore --source="$sha" --staged --worktree -- "$@"
     mkdir "$workspace"
     mv "$staging" "$project"
     trap - EXIT
@@ -39,11 +39,11 @@ fi
 test -d "$project/.git" || fail "Incomplete worker workspace: $workspace"
 cd "$project"
 test "$(git rev-parse --verify 'refs/auto-maintain/pin^{commit}')" = "$sha" || fail "Wrong skills commit."
-git diff --no-ext-diff --no-textconv --ignore-submodules=none --quiet "$sha" -- "$specialists" ||
+git diff --no-ext-diff --no-textconv --ignore-submodules=none --quiet "$sha" -- "$@" ||
     fail "Modified or missing worker skill in $workspace"
 extras=$(git ls-files --others -- skills/)
 test -z "$extras" || fail "Unexpected skill files in $workspace"
-for skill in skills/auto-maintain-*-mode; do
+for skill in skills/auto-maintain-*-mode skills/before-after; do
     test -r "$skill/SKILL.md" || fail "Missing $skill/SKILL.md"
 done
 printf '%s\n' "$workspace"

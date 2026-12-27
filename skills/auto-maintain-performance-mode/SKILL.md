@@ -25,7 +25,7 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 Use `verification.py benchmark` for an assigned schedule or `samples` for recorded observations. Decide whether the workload is representative and the observed gain exceeds noise.
 
-Report units, sample counts, spread and absolute results. Plot matched series on a common scale when useful. Return commands, environment, mechanism, and raw data paths. For user-perceptible app waits, capture matched real-time clips outside timed samples. Report any missing capture.
+Report units, sample counts, spread and absolute results. Plot matched series on a common scale when useful. Return commands, environment, mechanism, and raw data paths. For perceptible app waits, identify the input and the point when the result becomes usable. Keep assigned `before-after` recordings separate from timed samples.
 
 ## Skip when
 

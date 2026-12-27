@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -27,6 +28,24 @@ def require(condition, message):
 def label(name):
     require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name), "Invalid identifier")
     return name
+
+
+def state_home():
+    configured = Path(os.environ.get("XDG_STATE_HOME", ""))
+    return configured if configured.is_absolute() else Path.home() / ".local/state"
+
+
+def maintenance_root():
+    return state_home() / "auto-maintain"
+
+
+def runs_dir():
+    return maintenance_root() / "runs"
+
+
+def check_run_path(path, run_id):
+    expected = within(runs_dir(), label(run_id))
+    require(path == expected, f"Expected run directory: {expected}")
 
 
 def oid(value):

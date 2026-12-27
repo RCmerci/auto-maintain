@@ -1,0 +1,4 @@
+interface:
+  display_name: "Before & After"
+  short_description: "Capture and compare UI screenshots and recordings"
+  default_prompt: "Use $before-after to capture the same interaction on two revisions and create a labeled side-by-side comparison."

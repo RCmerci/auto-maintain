@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from comparison_fixture import comparison
+
 LEADER = Path(__file__).resolve().parents[1] / "skills/auto-maintain-mode/scripts/leader.py"
 ANALYZE = LEADER.parents[2] / "auto-maintain-analyze/scripts/analyze.py"
 BASE, HEAD, TREE = (c * 40 for c in "abc")
@@ -20,17 +22,21 @@ class LeaderTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        self.run = self.root / "run"
+        self.root = Path(tmp.name).resolve()
+        self.use_state("state")
         self.context = dict(run_id="demo", host="github.com", repo="a/b", repo_id=42,
                             branch="main", base=BASE, skills_sha=BASE, started_at="2026-01-01T11:00:00Z",
                             deadline="2026-01-01T12:00:00Z", authorization="VM only")
         self.call("run-manifest", "init", self.run, data=self.context)
 
+    def use_state(self, name):
+        self.state_home = self.root / name
+        self.run = self.state_home / "auto-maintain/runs/demo"
+
     def call(self, *args, data=None, success=True):
         result = subprocess.run(
             [LEADER, *args], input=json.dumps(data), text=True, capture_output=True,
-            env=dict(os.environ, PATH=str(self.root) + ":" + os.environ["PATH"]),
+            env=dict(os.environ, XDG_STATE_HOME=str(self.state_home), PATH=str(self.root) + ":" + os.environ["PATH"]),
             cwd=self.root, timeout=20)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout
@@ -66,6 +72,7 @@ class LeaderTest(unittest.TestCase):
             for args in ([LEADER, "run-manifest", "show"], [ANALYZE]):
                 with self.subTest(payload=payload, reader=args[0]):
                     result = subprocess.run([sys.executable, *args, self.run.resolve()],
+                                            env=dict(os.environ, XDG_STATE_HOME=str(self.state_home)),
                                             capture_output=True, text=True, timeout=20)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(error, result.stderr)
@@ -147,7 +154,9 @@ class LeaderTest(unittest.TestCase):
             digest="d" * 64,
             evidence="frozen pack",
         )
-        self.record("observer" + cycle, "task", cycle=cycle, phase="verify", agent="reader")
+        capture = getattr(self, "capture", {}) if cycle == "01" else {}
+        self.record("observer" + cycle, "task", cycle=cycle, phase="verify", agent="reader",
+                    capture=capture.get("kind", "none"))
         self.record(
             "result" + cycle,
             "result",
@@ -157,6 +166,7 @@ class LeaderTest(unittest.TestCase):
             parent=parent,
             tree=tree,
             build="app-1",
+            **capture.get("fields", {}),
             evidence="log",
             verdict="pass",
         )
@@ -238,27 +248,48 @@ class LeaderTest(unittest.TestCase):
         self.verify_item("query", user_perceptible=True, app_checks=checks)
         self.publish("pr", number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
 
-    def test_user_perceptible_fix_requires_paired_app_media(self):
+    def comparison(self, kind="screenshots", suffix=None):
+        ext = suffix or (".mp4" if kind == "recordings" else ".png")
+        item, digest = comparison(self.root, "primary", "observer01", suffix=ext)
+        self.capture = dict(kind=kind, fields=dict(comparison_sha256=digest))
+        return {"primary": item}
+
+    def test_user_perceptible_fix_requires_composite(self):
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
-        media = dict(kind="screenshots", before="parent.png", after="candidate.png")
-        self.verify_item("query", user_perceptible=None, success=False)
-        for pair in (None, dict(media, kind="logs"), dict(media, after=""),
-                     dict(media, after=media["before"])):
-            self.verify_item("query", user_perceptible=True, comparison=pair, success=False)
-        self.verify_item("query", user_perceptible=True, comparison=media)
+        media = self.comparison()
+        item = media["primary"]
+        for change in (dict(task="writer"), dict(run_id="other"), dict(cycle="02"), dict(case="other"),
+                       dict(renderer="changed"), dict(kind="recordings")):
+            bad = dict(item, receipt=dict(item["receipt"], **change))
+            self.verify_item("query", user_perceptible=True, comparisons={"primary": bad}, success=False)
+        for bad in (None, {}, {"wrong": item}):
+            self.verify_item("query", user_perceptible=True, comparisons=bad, success=False)
+        for path in ("primary.png", "red.png", "blue.png", "primary.png.json"):
+            file = self.root / path
+            original = file.read_bytes()
+            file.write_bytes(b"\x89PNG\r\n\x1a\n")
+            self.verify_item("query", user_perceptible=True, comparisons=media, success=False)
+            file.write_bytes(original)
+        self.verify_item("query", user_perceptible=True, comparisons=media)
         pr = dict(number=7, base="main", parent=BASE, head=HEAD, tree=TREE)
         self.record("pr", "pr", **pr, success=False)
-        self.record("pr", "pr", **pr, before_url="parent.png", after_url="candidate.png", success=False)
-        self.publish("pr", **pr, before_url="https://github.com/user-attachments/assets/before",
-                    after_url="https://github.com/user-attachments/assets/after")
+        self.record("pr", "pr", **pr, comparison_urls={"primary":"local.png"}, success=False)
+        self.publish("pr", **pr, comparison_urls={"primary":"https://github.com/user-attachments/assets/comparison"})
+
+    def test_worker_receipt_must_match_result(self):
+        self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
+        media = self.comparison()
+        self.capture["fields"]["comparison_sha256"] = "a" * 64
+        self.verify_item("query", user_perceptible=True, comparisons=media, success=False)
 
     def test_impact_is_required_outside_bugfix(self):
         self.opportunity("idea", "startup", "state-machine", "feed", "regression", "candidate")
+        media = self.comparison(suffix=".webp")
         self.verify_item("startup", user_perceptible=None, success=False)
         self.verify_item("startup", impact_reason="  ", success=False)
         self.verify_item("startup", user_perceptible=True, success=False)
         self.verify_item("startup", user_perceptible=True,
-                         comparison=dict(kind="screenshots", before="old.png", after="new.png"))
+                         comparisons=media)
 
     def test_prose_exemption_requires_the_frozen_git_diff(self):
         self.opportunity("idea", "guide", "docs", "guide", "normal", "candidate")
@@ -278,7 +309,7 @@ class LeaderTest(unittest.TestCase):
         git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
             "-c", "commit.gpgsign=false", "commit", "-qm", "base")
         base = git("rev-parse", "HEAD")
-        self.run = self.root / "docs-run"
+        self.use_state("docs-run")
         self.call("run-manifest", "init", self.run, data=dict(self.context, base=base))
         self.opportunity("idea", "guide", "docs", "guide", "normal", "candidate", revision=base)
         doc = repo / "README.md"
@@ -521,8 +552,8 @@ class LeaderTest(unittest.TestCase):
     def stack_fixture(self, kind="recordings"):
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
         self.verify_item("query", user_perceptible=True,
-                         comparison=dict(kind=kind, before="parent.mov", after="candidate.mov"))
-        links = dict(before_url="https://github.com/user-attachments/assets/before", after_url="https://github.com/user-attachments/assets/after")
+                         comparisons=self.comparison(kind))
+        links = dict(comparison_urls={"primary":"https://github.com/user-attachments/assets/comparison"})
         self.publish("publish", number=7, base="main", parent=BASE, head=HEAD, tree=TREE, **links)
         self.fake("gh", """
 args = sys.argv[1:]
@@ -554,10 +585,9 @@ else:
             (self.root / "fixture").write_text(json.dumps(fixture))
             return json.loads(self.call("check-stack", self.run, success=ok))
         check(False)
-        pr["body"] = links["before_url"] + " " + links["after_url"]
+        pr["body"] = links["comparison_urls"]["primary"]
         check(False)
-        pr["body"] = f'Before: {links["before_url"]}\nAfter: {links["after_url"]}'
-        rendered["body_html"] = f'<a href="{links["before_url"]}">Before</a><video src="{links["after_url"]}"></video> After'
+        rendered["body_html"] = f'<h3>Comparison</h3><video src="{links["comparison_urls"]["primary"]}"></video>'
         check(True)
         self.opportunity("broken", "stop", "reliability", "import", "regression", "blocked",
                          revision=HEAD)
@@ -636,14 +666,12 @@ else:
 
     def test_only_rendered_exact_screenshots_count(self):
         fixture, pr, links = self.stack_fixture("screenshots")
-        before, after = links["before_url"], links["after_url"]
-        pr["body"] = f"Before {before} After {after}"
-        good = (f'<p>Before / After</p><img src="https://camo.example/image" data-canonical-src="{before}">'
-                f'<img src="{after}">')
-        for html in (f'<!-- {good} -->', good.replace(after, after + ".removed"),
-                     good.replace("Before / After", ""), f'<pre>{good}</pre>',
-                     f'Before <a href="{before}">A</a> After <a href="{after}">B</a>',
-                     good.replace(f'src="{after}"', f'hidden src="{after}"'), good):
+        url = links["comparison_urls"]["primary"]
+        pr["body"] = f"Comparison {url}"
+        good = f'<p>Comparison</p><img src="https://camo.example/image" data-canonical-src="{url}">'
+        for html in (f'<!-- {good} -->', good.replace(url, url + ".removed"),
+                     good.replace("Comparison", ""), f'<pre>{good}</pre>',
+                     f'Comparison <a href="{url}">A</a>', good.replace("<img", "<img hidden"), good):
             with self.subTest(html=html):
                 fixture["repos/a/b/pulls/7"]["body_html"] = html
                 (self.root / "fixture").write_text(json.dumps(fixture))
@@ -651,24 +679,35 @@ else:
 
     def test_recordings_require_visible_links_or_video_sources(self):
         fixture, pr, links = self.stack_fixture()
-        a, b = links["before_url"], links["after_url"]
-        pr["body"] = f"Before {a} After {b}"
-        valid = f'<a href="{a}">watch</a><video controls><source src="{b}"></video>'
-        for media in (valid.replace("watch", ""), valid.replace("video", "picture"),
-                      valid.replace("watch", "<span hidden>watch</span>"), valid):
+        url = links["comparison_urls"]["primary"]
+        pr["body"] = f"Comparison {url}"
+        link = f'<a href="{url}">watch</a>'
+        video = f'<video controls><source src="{url}"></video>'
+        for media in (link.replace("watch", ""), video.replace("video", "picture"),
+                      link.replace("watch", "<span hidden>watch</span>"), link, video):
             with self.subTest(media=media):
-                fixture["repos/a/b/pulls/7"]["body_html"] = "Before / After " + media
+                fixture["repos/a/b/pulls/7"]["body_html"] = "Comparison " + media
                 (self.root / "fixture").write_text(json.dumps(fixture))
-                self.call("check-stack", self.run, success=media == valid)
+                self.call("check-stack", self.run, success=media in (link, video))
+
+    def test_stack_signed_video_matches_only_the_approved_asset(self):
+        fixture, _, _ = self.stack_fixture()
+        for asset in ("comparison", "unrelated"):
+            fixture["repos/a/b/pulls/7"]["body_html"] = (
+                '<h3>Comparison</h3><video src="https://private-user-images.githubusercontent.com/'
+                f'12/34-{asset}.mp4?signature=secret"></video>'
+            )
+            (self.root / "fixture").write_text(json.dumps(fixture))
+            self.call("check-stack", self.run, success=asset == "comparison")
 
     def test_new_media_must_match_the_published_pr_and_supersede_current_links(self):
         fixture, pr, links = self.stack_fixture()
-        old, new = links["after_url"], "https://github.com/user-attachments/assets/replaced"
+        old, new = links["comparison_urls"]["primary"], "https://github.com/user-attachments/assets/replaced"
         update = dict(number=7, previous="publish", reason="Replaced expired clip",
-                      evidence="verified/playback", before_url=links["before_url"], after_url=new)
+                      evidence="verified/playback", comparison_urls={"primary":new})
         rendered = fixture["repos/a/b/pulls/7"]
         def show(url):
-            rendered["body_html"] = f'<a href="{links["before_url"]}">Before</a> <a href="{url}">After</a>'
+            rendered["body_html"] = f'<h3>Comparison</h3><a href="{url}">Watch</a>'
             (self.root / "fixture").write_text(json.dumps(fixture))
         show(old)
         self.record("replace", "media_update", success=False, **update)
@@ -678,10 +717,10 @@ else:
             self.record(key+"-edit","intent",action="edit",head=HEAD,number=7,base="main",fingerprint="a"*64)
             self.record(key+"-read","receipt",action="edit",intent=key+"-edit",head=HEAD,tree=TREE,
                         parent=BASE,base="main",number=7,url="https://github.com/a/b/pull/7",
-                        after_url=url,evidence="Test edit readback",fingerprint="a"*64)
+                        comparison_urls={"primary":url},evidence="Test edit readback",fingerprint="a"*64)
         media_receipt("first",new)
         for change in (dict(number=8), dict(cycle="02"), dict(previous="wrong"), dict(reason=""),
-                       dict(after_url="file:///clip"), dict(evidence="")):
+                       dict(comparison_urls={"primary":"file:///clip"}), dict(evidence="")):
             self.record("replace", "media_update", success=False, **{**update, **change})
         rendered["head"]["sha"] = BASE
         show(new)
@@ -694,12 +733,12 @@ else:
         self.call("check-stack", self.run)
         self.record("stale", "media_update", success=False, **update)
         events = json.loads(self.call("run-manifest", "show", self.run))["events"]
-        self.assertEqual(events["publish"]["after_url"], old)
-        self.assertEqual(events["replace"]["after_url"], new)
+        self.assertEqual(events["publish"]["comparison_urls"]["primary"], old)
+        self.assertEqual(events["replace"]["comparison_urls"]["primary"], new)
         show(old)
         self.call("check-stack", self.run, success=False)
         media_receipt("second",old)
-        self.record("restore", "media_update", **dict(update, previous="replace", after_url=old))
+        self.record("restore", "media_update", **dict(update, previous="replace", comparison_urls={"primary":old}))
         self.call("check-stack", self.run)
 
     def test_gate_never_uses_historical_acceptance(self):
@@ -780,23 +819,22 @@ else:
         self.record("more", "task", phase="verify", agent="observer")
         self.verify_item("q", assigned=True, success=False)
 
-    def test_stack_check_status_and_swapped_images(self):
+    def test_stack_check_status_and_comparison_header(self):
         fixture, pr, links = self.stack_fixture("screenshots")
-        a, b = links["before_url"], links["after_url"]
+        url = links["comparison_urls"]["primary"]
 
-        def check(x, y, ok):
+        def check(label, ok):
             fixture["repos/a/b/pulls/7"]["body_html"] = (
-                f'<table><tr><th>Before</th><th>After</th></tr><tr><td><img src="{x}"></td>'
-                f'<td><img src="{y}"></td></tr></table>'
+                f'<table><tr><th>{label}</th></tr><tr><td><img src="{url}"></td></tr></table>'
             )
             (self.root / "fixture").write_text(json.dumps(fixture))
             return json.loads(self.call("check-stack", self.run, success=ok))["prs"][0]
 
-        self.assertTrue(check(b, a, False)["errors"])
+        self.assertTrue(check("Counterexample", False)["errors"])
         pr["statusCheckRollup"] = []
-        self.assertEqual(check(a, b, True)["check_status"], "missing")
+        self.assertEqual(check("Comparison", True)["check_status"], "missing")
         pr["statusCheckRollup"] = [{"name": "build", "status": "IN_PROGRESS"}]
-        self.assertEqual(check(a, b, True)["check_status"], "pending")
+        self.assertEqual(check("Comparison", True)["check_status"], "pending")
 
     def test_progress_readback_and_timing(self):
         self.record("phase", "phase", phase="prepare")
@@ -881,7 +919,7 @@ else:
     def test_saved_snapshot_is_factual_and_loses_freshness_on_change(self):
         fixture, pr, links = self.stack_fixture()
         fixture["repos/a/b/pulls/7"]["body_html"] = (
-            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+            f'<h3>Comparison</h3><a href="{links["comparison_urls"]["primary"]}">Watch</a>'
         )
         (self.root / "fixture").write_text(json.dumps(fixture))
         raw = self.call("check-stack", self.run, "--save", "snapshot", "--cycle", "01")
@@ -992,24 +1030,21 @@ else:
 
     def test_comparison_slots_ignore_prose_in_captions(self):
         fixture, _, links = self.stack_fixture("screenshots")
-        before, after = links["before_url"], links["after_url"]
-        body = (f'<h3>Before: after reopening</h3><p>After a restart the draft disappeared.</p>'
-                f'<img src="{before}"><h3>After: before closing</h3><img src="{after}">')
-        for html in (body, body.replace("Before:", "After:"), body.replace("Before: after reopening", "Try before restart")):
+        url = links["comparison_urls"]["primary"]
+        body = f'<h3>Comparison: after reopening</h3><p>After a restart the draft disappeared.</p><img src="{url}">'
+        for html in (body, body.replace("Comparison:", "Counterexample:"), body.replace("Comparison:", "Try")):
             fixture["repos/a/b/pulls/7"]["body_html"] = html
             (self.root / "fixture").write_text(json.dumps(fixture))
             self.call("check-stack", self.run, success=html == body)
 
     def test_media_must_be_in_the_named_cell_or_section(self):
         fixture, _, links = self.stack_fixture("screenshots")
-        before, after = links["before_url"], links["after_url"]
-        pair = f'<img src="{before}"><img src="{after}">'
-        bad = (
-            f"<table><tr><th>Before</th><th>After</th></tr><tr><td>{pair}</td><td></td></tr></table>",
-            f"<h3>Before</h3><h3>After</h3>{pair}",
-            f'<span>Before</span><img src="{before}"><h3>After</h3>{pair}',
-        )
-        for html in bad:
+        image = f'<img src="{links["comparison_urls"]["primary"]}">'
+        for html in (
+            f"<table><tr><th>Other</th><th>Comparison</th></tr><tr><td>{image}</td><td></td></tr></table>",
+            f"<h3>Comparison</h3><h3>Counterexample</h3>{image}",
+            f"<span>Comparison</span>{image}{image}",
+        ):
             fixture["repos/a/b/pulls/7"]["body_html"] = html
             (self.root / "fixture").write_text(json.dumps(fixture))
             self.call("check-stack", self.run, success=False)
@@ -1064,7 +1099,7 @@ else:
         self.verify_item("q", assigned=True, success=False)
 
     def test_upstream_review_applies_only_to_the_reviewed_pair(self):
-        self.run = self.root / "long"
+        self.use_state("long")
         self.call(
             "run-manifest",
             "init",
@@ -1078,7 +1113,7 @@ else:
         )
         fixture, pr, links = self.stack_fixture()
         fixture["repos/a/b/pulls/7"]["body_html"] = (
-            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+            f'<h3>Comparison</h3><a href="{links["comparison_urls"]["primary"]}">Watch</a>'
         )
         pr["statusCheckRollup"] = [{"name": "lint", "conclusion": "SUCCESS"}]
         upstream = fixture["repos/a/b/git/ref/heads/main"]["object"]
@@ -1133,14 +1168,14 @@ else:
         self.assertEqual(permit["upstream"], upstream["sha"])
 
     def test_ci_is_reported_at_closeout_without_blocking_the_next_publication(self):
-        self.run = self.root / "ci"
+        self.use_state("ci")
         self.call("run-manifest", "init", self.run, data=dict(
             self.context, started_at="2020-01-01T00:00:00Z", deadline="2099-01-01T00:00:00Z",
             required_checks=["build"],
         ))
         fixture, pr, links = self.stack_fixture()
         fixture["repos/a/b/pulls/7"]["body_html"] = (
-            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+            f'<h3>Comparison</h3><a href="{links["comparison_urls"]["primary"]}">Watch</a>'
         )
         self.record("approval", "authorization", actor="p", location="vm", repo_id=42,
                     run_id="demo", actions=["commit"], committer="Approved User",
@@ -1169,7 +1204,7 @@ else:
     def test_finish_keeps_each_check_name_status_and_link_without_required_checks(self):
         fixture, pr, links = self.stack_fixture()
         fixture["repos/a/b/pulls/7"]["body_html"] = (
-            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+            f'<h3>Comparison</h3><a href="{links["comparison_urls"]["primary"]}">Watch</a>'
         )
         pr["statusCheckRollup"] = [
             dict(name="macOS", status="QUEUED", detailsUrl="https://example.invalid/1"),
@@ -1189,7 +1224,7 @@ else:
     def test_edited_ci_failure_has_a_new_repair_token(self):
         fixture, pr, links = self.stack_fixture()
         fixture["repos/a/b/pulls/7"]["body_html"] = (
-            f'<a href="{links["before_url"]}">Before</a> <a href="{links["after_url"]}">After</a>'
+            f'<h3>Comparison</h3><a href="{links["comparison_urls"]["primary"]}">Watch</a>'
         )
 
         def token(name):

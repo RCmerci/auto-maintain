@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from comparison_fixture import comparison, uv_env
 from test_operations import ORIGIN, Sandbox, sha
 
 BRANCH = "auto-maintain/demo/01"
@@ -12,9 +13,12 @@ BRANCH = "auto-maintain/demo/01"
 
 class PublicationFixture(Sandbox):
     recordings = False
+    extra_case = False
+    visual = True
 
     def setUp(self):
         super().setUp()
+        self.env.update(uv_env())
         remote = self.root / "remote.git"
         self.git("clone", "-q", "--bare", str(self.repo), str(remote))
         self.env["REAL_GIT"] = shutil.which("git")
@@ -67,8 +71,12 @@ elif args[:2] in (["pr","create"],["pr","edit"]):
             src=args[i+1]
             url="https://github.com/user-attachments/assets/"+Path(src).stem
             body=body.replace(src,url)
-            html=html.replace("!["+Path(src).stem+"]("+src+")",'<img src="'+url+'">')
-    for slot in ("before","after","counterexample"):
+            if src.endswith(".mp4") and (root/"signed").exists():
+                player = "https://private-user-images.githubusercontent.com/12/34-" + Path(src).stem + ".mp4?signature=private"
+                html=html.replace("![]("+src+")",'<video src="'+player+'"></video>')
+            else:
+                html=html.replace("!["+Path(src).stem+"]("+src+")",'<img src="'+url+'">')
+    for slot in ("comparison","search","counterexample"):
         url="https://github.com/user-attachments/assets/"+slot
         html=html.replace("!["+slot+"]("+url+")",'<img src="'+url+'">')
     title=args[args.index("--title")+1] if args[1]=="create" else read()["title"]
@@ -95,7 +103,7 @@ if (root/"redirect").exists():
     print("302")
 else:
     stem=url.split("/")[-1].split("?")[0]
-    payload=next(root.glob(stem+".*")).read_bytes()
+    payload=next(p for p in root.glob(stem+".*") if p.suffix != ".json").read_bytes()
     if (root/("corrupt-"+stem)).exists():
         payload=payload[:-1]+b"!"
     dest.write_bytes(payload)
@@ -147,7 +155,10 @@ else:
             revision=self.base,
             evidence="original",
         )
-        self.record("cases", "checklist", timing_sensitive=False, item="q", parent=self.base, cases={"screen": "verify"})
+        cases = {"comparison": "verify"}
+        if self.extra_case:
+            cases["search"] = "verify"
+        self.record("cases", "checklist", timing_sensitive=False, item="q", parent=self.base, cases=cases)
         self.record("implement", "task", phase="implement", item="q", agent="implement")
         self.record(
             "freeze",
@@ -161,24 +172,20 @@ else:
             digest=self.digest,
             evidence="reviewed pack",
         )
-        self.record("verify", "task", phase="verify", agent="verify")
-        self.record(
-            "observed",
-            "result",
-            task="verify",
-            case="screen",
-            parent=self.base,
-            tree=self.tree,
-            build="app",
-            evidence="observation",
-            verdict="pass",
-        )
-        self.media = {}
-        for side in ["before", "after"]:
-            path = self.root / (side + (".mp4" if self.recordings else ".png"))
-            prefix = b"0000ftyp" if self.recordings else b"\x89PNG\r\n\x1a\n"
-            path.write_bytes(prefix + side.encode())
-            self.media[side] = dict(path=str(path), sha256=sha(path.read_bytes()))
+        capture = "recordings" if self.recordings else "screenshots"
+        self.record("verify", "task", phase="verify", agent="verify", capture=capture if self.visual else "none")
+        self.media, comparisons = {}, {}
+        for case in cases:
+            fields = {}
+            if self.visual:
+                ext = ".mp4" if self.recordings else ".png"
+                item, digest = comparison(self.root, case, "verify", suffix=ext)
+                fields["comparison_sha256"] = digest
+                comparisons[case] = item
+                out = item["receipt"]["output"]
+                self.media[case] = dict(path=str(self.root / out["name"]), sha256=out["sha256"])
+            self.record("observed-" + case, "result", task="verify", case=case, parent=self.base,
+                        tree=self.tree, build="app", evidence="observation", verdict="pass", **fields)
         self.record(
             "proof",
             "verification",
@@ -191,11 +198,7 @@ else:
             verdict="pass",
             evidence="report",
             user_perceptible=True,
-            comparison=dict(
-                kind="recordings" if self.recordings else "screenshots",
-                digests={k: v["sha256"] for k, v in self.media.items()},
-                **{k: v["path"] for k, v in self.media.items()},
-            ),
+            comparisons=comparisons,
             app_checks=[
                 dict(
                     platform="desktop",
@@ -228,7 +231,7 @@ else:
             **dict(self.grant, location="leader", source=self.source,
                    actions=["fetch", "push", "create", "edit", "attach"]),
         )
-        self.body = "Before ![before](./before.png)\nAfter ![after](./after.png)"
+        self.body = "Comparison\n![comparison](./comparison.png)"
 
     def permit(self, action, ok=True, **extras):
         vm = action == "commit"
@@ -252,32 +255,60 @@ else:
         return reply
 
 
+class SeveralComparisons(PublicationFixture):
+    extra_case = True
+
+    def test_all_cases_required_and_retained(self):
+        head = self.perform(self.permit("commit", message="two"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        self.perform(self.permit("push", head=head))
+        body = "Comparison: comparison\n![comparison](./comparison.png)\nComparison: search\n![search](./search.png)"
+        self.permit("create", head=head, title="Fix", body=body, media={"search": self.media["search"]}, ok=False)
+        receipt = self.perform(self.permit("create", head=head, title="Fix", body=body, media=self.media))
+        self.assertEqual(set(receipt["comparison_urls"]), set(self.media))
+        body = json.loads((self.root / "pr.json").read_text())["body"]
+        edit = dict(head=head, number=4, previous=receipt["body_digest"])
+        self.permit("edit", **edit, body=body.replace(receipt["comparison_urls"]["search"], ""), ok=False)
+        changed = self.perform(self.permit("edit", **edit, body="Reviewed\n" + body))
+        self.assertEqual(changed["comparison_urls"], receipt["comparison_urls"])
+        self.cli("leader", "record-pr", self.run, "01")
+
+
 class RecordingInspection(PublicationFixture):
     recordings = True
+
+    def test_signed_video_readback(self):
+        head = self.perform(self.permit("commit", message="recording"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        self.perform(self.permit("push", head=head))
+        (self.root / "signed").touch()
+        ticket = self.permit("create", head=head, title="Fix", body="Comparison\n![](./comparison.mp4)", media=self.media)
+        receipt = self.perform(ticket)
+        self.assertTrue(receipt["comparison_urls"]["comparison"].endswith("/comparison"))
+        self.assertNotIn("signature=", json.dumps(receipt))
 
     def test_report_rewritten_video_slots_without_accepting_a_changed_body(self):
         head = self.perform(self.permit("commit", message="a"))["head"]
         self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
-        body = "Before\n![](./before.mp4)\nAfter\n![](./after.mp4)"
+        body = "Comparison\n![](./comparison.mp4)"
         ticket = self.permit("create", head=head, title="Fix", body=body, media=self.media)
         self.perform(ticket, ok=False)
         path = self.root / "pr.json"
         pr = json.loads(path.read_text())
-        for side in ("before", "after"):
-            link = "https://github.com/user-attachments/assets/" + side
-            pr["body"] = pr["body"].replace("![](" + link + ")", link)
-            signed = f"https://private-user-images.githubusercontent.com/12/34-{side}.mp4?signature=private"
-            pr["body_html"] = pr["body_html"].replace(
-                f"![](./{side}.mp4)", f'<video controls src="{signed}"></video>'
-            )
+        link = "https://github.com/user-attachments/assets/comparison"
+        pr["body"] = pr["body"].replace("![](" + link + ")", link)
+        signed = "https://private-user-images.githubusercontent.com/12/34-comparison.mp4?signature=private"
+        pr["body_html"] = pr["body_html"].replace(
+            "![](./comparison.mp4)", f'<video controls src="{signed}"></video>'
+        )
         path.write_text(json.dumps(pr))
         args = ("leader", "inspect-publication", self.run)
         report = self.cli(*args, data=ticket, ok=False)
         self.assertEqual(set(report["differences"]), {"body"})
-        self.assertEqual(report["signed_players"], ["before", "after"])
+        self.assertEqual(report["signed_players"], ["comparison"])
         self.assertNotIn("signature=", json.dumps(report))
-        pr["body_html"] = pr["body_html"].replace("34-after", "34-unrelated")
+        pr["body_html"] = pr["body_html"].replace("34-comparison", "34-unrelated")
         path.write_text(json.dumps(pr))
         self.assertIn("media", self.cli(*args, data=ticket, ok=False)["differences"])
 
@@ -324,12 +355,12 @@ class Publication(PublicationFixture):
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
 
     def test_verify_uploaded_bytes_without_publishing(self):
-        media = self.media["before"]
+        media = self.media["comparison"]
         args = (
             "media",
             "verify-upload",
             media["path"],
-            "https://github.com/user-attachments/assets/before",
+            "https://github.com/user-attachments/assets/comparison",
             "--host",
             "github.com",
             "--sha256",
@@ -357,7 +388,7 @@ class Publication(PublicationFixture):
         facts = self.cli(*inspect, data=ticket, ok=False)
         self.assertTrue(facts["badge_marker"])
         self.assertIn("body", facts["differences"])
-        self.assertTrue(facts["links"]["before_url"].endswith("before"))
+        self.assertTrue(facts["links"]["comparison"].endswith("comparison"))
         pr["head"]["sha"] = self.base
         path.write_text(json.dumps(pr))
         self.assertIn("head", self.cli(*inspect, data=ticket, ok=False)["differences"])
@@ -406,7 +437,7 @@ class Publication(PublicationFixture):
         self.perform(self.permit("push", head=commit))
         request = dict(head=commit, title="Fix", body=self.body, media=self.media)
         permit = self.permit("create", **request)
-        (self.root / "before.png").write_bytes(b"wrong")
+        (self.root / "comparison.png").write_bytes(b"wrong")
         self.perform(permit, ok=False)
         self.assertFalse((self.root / "writes").exists())
         self.record(
@@ -423,6 +454,9 @@ class Publication(PublicationFixture):
         permit = self.permit("commit", message="approved")
         first = self.cli("publish", "--apply", data=permit)
         self.permit("commit", message="again", ok=False)
+        receipt = Path(self.env["XDG_STATE_HOME"]) / "auto-maintain/publications" / permit["fingerprint"] / "receipt.json"
+        self.assertEqual(json.loads(receipt.read_text()), first)
+        self.assertFalse((self.root / ".local/state/auto-maintain/publications").exists())
         self.assertEqual(self.cli("publish", "--apply", data=permit), first)
         self.assertEqual(self.git("rev-list", "--count", "HEAD"), "2")
         self.cli("leader", "run-manifest", "record", self.run, "ack", data=first)
@@ -500,8 +534,7 @@ class Publication(PublicationFixture):
             parent=self.base,
             head="c" * 40,
             tree=self.tree,
-            before_url="https://example.invalid/a",
-            after_url="https://example.invalid/b",
+            comparison_urls={"comparison":"https://example.invalid/b"},
         )
         self.record("pr", "pr", ok=False, **pr)
         pending = self.permit("commit", message="fix")
@@ -539,7 +572,7 @@ class Publication(PublicationFixture):
         self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
         request = self.permit("create", head=head, title="Fix", media=self.media, body=self.body)
-        path = self.root / "before.png"
+        path = self.root / "comparison.png"
         original = path.read_bytes()
         path.write_bytes(b"unexpected")
         self.perform(request, ok=False)
@@ -581,7 +614,10 @@ class Publication(PublicationFixture):
         head = self.perform(self.permit("commit", message="test"))["head"]
         self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
-        swapped = "Before ![before](./after.png)\nAfter ![after](./before.png)"
+        self.permit("create", head=head, title="Fix", body=self.body, media={}, ok=False)
+        self.permit("create", head=head, title="Fix", body=self.body,
+                    media={"before": self.media["comparison"], "after": self.media["comparison"]}, ok=False)
+        swapped = self.body + self.body
         request = dict(head=head, title="Fix", media=self.media, body=swapped)
         self.perform(self.permit("create", **request), ok=False)
         self.assertFalse((self.root / "pr.json").exists())
@@ -617,6 +653,25 @@ class Publication(PublicationFixture):
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
         self.assertEqual(self.git("write-tree"), self.index)
 
+    def test_video_counterexample_with_retained_image(self):
+        head = self.perform(self.permit("commit", message="image"))["head"]
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        self.perform(self.permit("push", head=head))
+        receipt = self.perform(self.permit("create", head=head, title="Fix", media=self.media, body=self.body))
+        body = json.loads((self.root / "pr.json").read_text())["body"]
+        body += "\nCounterexample\n![](./counterexample.mp4)"
+        (self.root / "signed").touch()
+        folder = self.root / "video"
+        folder.mkdir()
+        comparison(folder, "counterexample", "review", suffix=".mp4")
+        video = self.root / "counterexample.mp4"
+        shutil.copyfile(folder / video.name, video)
+        media = {"counterexample": dict(path=str(video), sha256=sha(video.read_bytes()))}
+        edit = self.permit("edit", number=4, head=head, previous=receipt["body_digest"], body=body, media=media)
+        changed = self.perform(edit)
+        self.assertEqual(changed["comparison_urls"], receipt["comparison_urls"])
+        self.assertTrue(changed["counterexample_url"].endswith("counterexample"))
+
     def test_check_bytes_for_retained_attachments(self):
         head = self.perform(self.permit("commit", message="approved"))["head"]
         self.perform(self.permit("fetch", source=self.source, head=head))
@@ -632,17 +687,16 @@ class Publication(PublicationFixture):
         (self.root / "redirect").touch()
         self.assertIn("media", self.cli(*inspect, data=ticket, ok=False)["differences"])
         (self.root / "redirect").unlink()
-        for side in ("before", "after"):
-            corrupt = self.root / ("corrupt-" + side)
-            corrupt.touch()
-            failure = self.cli(*inspect, data=ticket, ok=False)
-            self.assertIn("Downloaded bytes differ", failure["differences"]["media"])
-            corrupt.unlink()
-            source = Path(self.media[side]["path"])
-            original = source.read_bytes()
-            source.write_bytes(original[:-1] + b"!")
-            self.assertIn("media", self.cli(*inspect, data=ticket, ok=False)["differences"])
-            source.write_bytes(original)
+        corrupt = self.root / "corrupt-comparison"
+        corrupt.touch()
+        failure = self.cli(*inspect, data=ticket, ok=False)
+        self.assertIn("Downloaded bytes differ", failure["differences"]["media"])
+        corrupt.unlink()
+        source = Path(self.media["comparison"]["path"])
+        original = source.read_bytes()
+        source.write_bytes(original[:-1] + b"!")
+        self.assertIn("media", self.cli(*inspect, data=ticket, ok=False)["differences"])
+        source.write_bytes(original)
         self.assertEqual((self.root / "writes").read_text().splitlines(), ["create", "edit"])
 
     def test_pending_pr_edit_must_keep_the_approved_attachments(self):
@@ -655,7 +709,7 @@ class Publication(PublicationFixture):
         edit = dict(number=4, head=head, previous=receipt["body_digest"])
         self.permit("edit", **edit, body="No captures", ok=False)
         self.permit(
-            "edit", **edit, body=self.body, media={**self.media, "before": self.media["after"]}, ok=False
+            "edit", **edit, body=self.body, media={"comparison": dict(self.media["comparison"], sha256="f"*64)}, ok=False
         )
         self.assertEqual(self.cli("leader", "progress", self.run)["pending_writes"], {})
 
@@ -677,9 +731,11 @@ class Publication(PublicationFixture):
 
 
 class NoMedia(PublicationFixture):
+    visual = False
+
     def record(self, key, kind, ok=True, **data):
         if kind == "verification":
-            data.pop("comparison")
+            data.pop("comparisons")
             data.update(user_perceptible=False, impact_reason="No change to visible behavior.")
         if kind == "authorization":
             data["actions"] = [x for x in data["actions"] if x != "attach"]

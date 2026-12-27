@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from constraints import canonical, digest, oid, require, text_field
-from media import PlayerInspection, attachment_links, match_body, stage_media, verify_links
+from app_evidence import ComparisonHTML, output_file
+from media import attachment_links, match_body, stage_media, uploaded_links, verify_links
 from operations import fingerprints
 from publish import changed_paths, matching_prs
 from stack import github_api
@@ -106,41 +107,27 @@ def permit(state, cycle, spec, inspect_stack, record):
             )
     frozen = state.evidence.frozen[cycle]
     media = spec.get("media", {})
-    excluded = []
+    comparisons = proof.get("comparisons", {})
+    excluded = [
+        file["sha256"] for item in comparisons.values()
+        for file in [*item["receipt"]["inputs"], item["receipt"]["output"]]
+    ]
     retained = {}
-    if "comparison" in proof:
-        digests = proof["comparison"]["digests"]
-        excluded = [digests[k] for k in ("before", "after")]
-        require(
-            len(set(excluded)) == 2 and all(len(h) == 64 for h in excluded),
-            "Supply the approved capture digests",
-        )
-    if action == "create" and "comparison" in proof:
-        require(set(media) == {"before", "after"}, "Use the two reviewed media slots")
-        for side, artifact in media.items():
-            require(
-                artifact["path"] == proof["comparison"][side] and artifact["sha256"] == digests[side],
-                "Use approved capture paths",
-            )
+    if action == "create":
+        require(media.keys() == comparisons.keys(), "Attach every approved comparison")
     elif action == "edit":
-        require(set(media) <= {"before", "after", "counterexample"}, "Unexpected evidence slot")
-        require(
-            "comparison" in proof or not media.keys() & {"before", "after"},
-            "Review the user impact before adding a comparison",
-        )
-        if "comparison" in proof:
+        require(media.keys() <= comparisons.keys() | {"counterexample"}, "Unexpected evidence slot")
+        if "counterexample" in media:
+            require(media["counterexample"]["sha256"] not in excluded, "Keep private sources out of the PR")
+        for case in comparisons.keys() - media.keys():
             previous = state.events[state.media[cycle]] if cycle in state.media else previous_steps["create"]
-            for side in ("before", "after"):
-                if side in media:
-                    require(media[side]["sha256"] == digests[side], "Reattach only the reviewed bytes")
-                else:
-                    key = side + "_url"
-                    require(spec["body"].count(previous[key]) == 1, "Preserve existing comparison")
-                    retained[side] = dict(
-                        url=previous[key], path=proof["comparison"][side], sha256=digests[side]
-                    )
+            url = previous["comparison_urls"][case]
+            require(spec["body"].count(url) == 1, "Preserve the approved comparison")
+            retained[case] = dict(url=url, **output_file(comparisons[case]))
     else:
         require(not media, "No media assigned")
+    for case in comparisons.keys() & media.keys():
+        require(media[case] == output_file(comparisons[case]), "Attach the approved before-after output")
     now = datetime.now(timezone.utc)
     deadline = state.discovery.deadline
     require(state.discovery.start <= now < deadline, "Run not active")
@@ -161,7 +148,6 @@ def permit(state, cycle, spec, inspect_stack, record):
         digest=frozen["digest"],
         index=frozen["index"],
         excluded_digests=excluded + [m["sha256"] for m in media.values()],
-        comparison=proof.get("comparison", {}).get("kind"),
         retained=retained,
         committer=grant.get("committer"),
         redirect_hosts=grant.get("redirect_hosts", []),
@@ -251,8 +237,8 @@ def inspect_publication(state, ticket):
             plain = body[: badge.start()] if badge else body
             match = match_body(ticket, plain, slots) or match_body(ticket, plain, slots, video_links=True)
         if match:
-            links = attachment_links(ticket, match.groupdict())
-            parser = PlayerInspection(links)
+            links = attachment_links(ticket, uploaded_links(ticket, slots, match))
+            parser = ComparisonHTML(links)
             try:
                 verify_links(ticket, links, slots, pr["body_html"], folder, parser)
                 players = parser.signed

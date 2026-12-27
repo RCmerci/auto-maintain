@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "auto-maintain-mode/scripts"))
-from constraints import instant, label, parse_object, require
+from constraints import check_run_path, instant, label, parse_object, require, runs_dir
 from history import compare, history, leader, profile, select
 from report import concurrency, meter, token_counts
 
@@ -31,8 +31,8 @@ def session(session_id):
         for p in (home / folder).rglob(f"*-{session_id}.jsonl")
     ]
     require(len(files) == 1, "Expected one local Codex session for this ID")
-    root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "auto-maintain"
-    runs = {p.name: p for p in root.iterdir() if (p / "run.json").is_file()}
+    root = runs_dir()
+    runs = {p.parent.name: p.parent for p in root.glob("*/run.json") if p.is_file()}
     matches, calls, sleeps, usage = {}, {}, [], []
     stored_id = None
     with files[0].open("rb") as stream:
@@ -76,7 +76,9 @@ def session(session_id):
                     r"""(?:leader|["']?\$leader["']?|(?:/|\./)[\w./-]+/leader\.py)\s+run-manifest\s+init\s+"""
                 )
                 direct = re.match(
-                    r"""\s*(?:run_id=["'][\w-]+["']\s+)?""" + init + r"""["']?([^\s"']+)""", body
+                    r"""\s*(?:run_id=["'][\w-]+["']\s+)?""" + init
+                    + r"""("[^"\n]+"|'[^'\n]+'|[^\s"']+)(?=\s|$)""",
+                    body,
                 )
                 linked = (
                     p["type"] == "custom_tool_call"
@@ -95,7 +97,7 @@ def session(session_id):
                 if not (direct or linked):
                     continue
                 for name, directory in runs.items():
-                    if not ((direct and direct[1] == str(directory)) or (linked and name == stored_id)):
+                    if not ((direct and direct[1].strip("\"'") == str(directory)) or (linked and name == stored_id)):
                         continue
                     data = snapshot(directory)
                     ctx = data["context"]
@@ -147,6 +149,7 @@ def gaps(start, stop, tasks, times):
 
 
 def snapshot(root):
+    check_run_path(root, root.name)
     path = root / "run.json"
     private(root)
     private(path)

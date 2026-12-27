@@ -1,13 +1,13 @@
 ---
 name: auto-maintain-analyze
-description: Diagnose auto-maintain from a session ID or run directory. Save local measurements, list history and compare sessions before and after skill changes. Find unnecessary token use, lost time and avoidable blocking, then propose measurable changes to its instructions or tools. Excludes routine progress and PR reviews.
+description: Diagnose auto-maintain from a private run directory or a local Codex session ID. Save local measurements, list history and compare sessions before and after skill changes. Find unnecessary token use, lost time and avoidable blocking, then propose measurable changes to its instructions or tools. Excludes routine progress and PR reviews.
 ---
 
 # Improve auto-maintain from one run
 
 Identify the change to [auto-maintain-mode](../auto-maintain-mode/SKILL.md) most likely to reduce repeated work or unblock useful work. Use delivery and verification evidence only to judge whether an activity was necessary. Keep source runs read-only. Write only local analysis history.
 
-Use the session ID already supplied in chat, including text during voice conversations. Run from this skill's directory with that ID or the supplied private run directory.
+Run from the directory containing this SKILL.md. Use the same state root as the leader. Set `source` to the canonical directory `<state_home>/auto-maintain/runs/<run_id>` or a supported session ID. The directory name must match the journal ID. Any agent can supply the private run directory. Only Codex transcripts support session ID lookup and leader usage import. Use a supplied Codex session ID when available. For other agents, locate the run directory from their run-manifest initialization and report leader metrics as unavailable.
 
 ```sh
 python3 -B scripts/analyze.py "$source"
@@ -17,7 +17,7 @@ Read the JSON privately. A directory alone omits leader evidence. If the session
 
 ## Compare sessions
 
-Every analysis refreshes one private profile per run in `$XDG_STATE_HOME/auto-maintain-analyze/history.sqlite3` under the default state root `~/.local/state` when unset. The profile stores IDs, version fingerprints, timed token counts, worker intervals, sleep intervals and aggregates. Binding requires a recognized run-manifest initialization with a matching run, repository and start time. If initialization cannot be verified, inspect the directory without attributing leader activity. A gap in session ordinals stops the import. A refresh that loses completed worker measurements or rewrites saved leader usage leaves the prior snapshot intact. A directory refresh at the same cutoff can restore worker measurements while retaining leader data. A conflicting session cannot replace it. It excludes raw messages and worker output. An active run is a snapshot. Refresh it after completion. Prefer a session ID to include leader usage.
+Use absolute `XDG_STATE_HOME` as the state root. Unset, empty or relative values fall back to `$HOME/.local/state`. Every analysis refreshes one private profile per run in `<state_home>/auto-maintain-analyze/history.sqlite3`. The profile stores IDs, version fingerprints, timed token counts, worker intervals, sleep intervals and aggregates. Binding requires a recognized run-manifest initialization with a matching run, repository and start time. If initialization cannot be verified, inspect the directory without attributing leader activity. A gap in session ordinals stops the import. A refresh that loses completed worker measurements or rewrites saved leader usage leaves the prior snapshot intact. A directory refresh at the same cutoff can restore worker measurements while retaining leader data. A conflicting session cannot replace it. It excludes raw messages and worker output. An active run is a snapshot. Refresh it after completion. Prefer a session ID to include leader usage.
 
 Use the following commands for history, explicit baseline selection, and offline comparisons in chronological order.
 

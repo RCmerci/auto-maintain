@@ -6,9 +6,12 @@ Start with [preflight](execution.md#preflight). Record the target, clock and cyc
 
 ## Leader journal
 
-Set `leader` to the absolute path of [leader.py](../scripts/leader.py) and `run` to a new persistent local directory outside any checkout. Supply JSON on stdin. Record the real GitHub repository ID, original target commit, specialist pin, absolute `started_at` and `deadline` with time zones, and authorization scope. An authorization record documents an existing decision. It never grants permission.
+Set `leader` to the absolute path of [leader.py](../scripts/leader.py) and choose a unique `run_id` matching the context. The leader creates the private directory at the exact path below. Use a canonical state root outside any checkout. Keep the same root on resume and when analyzing the run. Supply JSON on stdin. Record the real GitHub repository ID, original target commit, specialist pin, absolute `started_at` and `deadline` with time zones, and authorization scope. An authorization record documents an existing decision. It never grants permission.
 
 ```sh
+state_home=${XDG_STATE_HOME:-}
+case "$state_home" in /*) ;; *) state_home="$HOME/.local/state" ;; esac
+run="$state_home/auto-maintain/runs/${run_id:?Set run_id to match context.json}"
 "$leader" run-manifest init "$run" < context.json
 "$leader" run-manifest record "$run" 01-investigate-start < event.json
 "$leader" run-manifest show "$run"
@@ -43,7 +46,7 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `opportunity` | [Investigation or candidate](#opportunities-and-coverage) with a stable item ID, mode, area, priority and evidence |
 | `checklist`, `freeze`, `result`, `resolution` | Assigned cases, independent evidence and explicit responses to negative findings |
 | `verification` | [Accepted evidence](#independent-verification) for one candidate |
-| `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros. Include both approved URLs for a recorded media comparison. |
+| `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros. Include the complete `comparison_urls` map keyed by case for visual evidence. |
 | `media_update` | [Replace comparison links](#replace-comparison-links) for an existing PR without rewriting its publication event |
 | `refresh` | New target SHA in `base` and baseline `evidence` before the first PR of a stack if the target advanced |
 | `resume` | Merged tip `number`, new target SHA in `base`, run-scoped `authorization` and inclusion `evidence` after reconciliation |
@@ -162,7 +165,7 @@ The worker commands register each `implement` and `verify` task. After stopping 
 Match the observed parent, tree and build from each independent report to its case. For GUI cases use the same platform key in the checklist, result and final operation check. Put version and device details in the fixture or evidence. Record all results including `fail` and `inconclusive`.
 
 ```json
-{"kind":"result","cycle":"02","case":"cancel","task":"02-reader","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":"cccccccccccccccccccccccccccccccccccccccc","build":"desktop-02","platform":"desktop","fixture":"clean-search","artifacts":{"recording":"02-reader/evidence/cancel.mov"},"verdict":"pass","evidence":"02-reader/evidence/replay"}
+{"kind":"result","cycle":"02","case":"cancel","task":"02-reader","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":"cccccccccccccccccccccccccccccccccccccccc","build":"desktop-02","platform":"desktop","fixture":"clean-search","artifacts":{"recording":"02-reader/evidence/cancel.mp4"},"comparison_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","verdict":"pass","evidence":"02-reader/evidence/replay"}
 ```
 
 For a contradiction, save `evidence` or `finding` with its `item`, `verdict` and `evidence` reference. Inspect it even if another run passes. A `resolution` names the unresolved `previous` event, a later `replacement` key and the agent's `evidence`. Link the same case's subsequent passing result, a current-tip disproof of that item or the published repair proof. Negative evidence after acceptance invalidates that proof. Start a fresh cycle for changed inputs.
@@ -171,7 +174,9 @@ No writer in the cycle may verify. After comparing the actual reports against th
 
 Review [operation evidence](product-evidence.md#exercise-the-running-app) first. Include one `app_checks` entry for each affected operation and platform on the verified tree. Use `web`, `desktop`, `simulator` or `device` for affected app paths. For `api`, `cli`, `library`, `service`, `build` or `test`, give a `reason` explaining why that entry point is representative. Record `data` as `real`, `sanitized` or `synthetic`. Synthetic inputs require a nonempty `reason`. The leader checks the report structure on submission. Inspect the underlying evidence personally and compare the observation with the expected result.
 
-In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. For an observable non-GUI change, describe the before and after behavior. An observable GUI change requires a `comparison` with absolute paths on the leader, approved digests and the medium `screenshots` or `recordings`. Keep the reviewed private capture references in the proof. After authorized publication record distinct HTTPS links in the `pr` event as `before_url` and `after_url`.
+In **every mode**, set `user_perceptible` explicitly. A false verdict needs a nonempty `impact_reason` explaining why the user cannot observe the change. For an observable non-GUI change, describe the before and after behavior. For observable GUI changes, require a finished comparison per visual case. Assign visual cases to a verifier with `capture` set to `screenshots` or `recordings`. Use a separate verifier for a different medium or checks without media. Choose case IDs unique even ignoring case and reserve `counterexample` for follow-up evidence.
+
+The verifier runs the [before-after renderer](../../before-after/SKILL.md#auto-maintain-verifier) with the exact task context. Record the SHA-256 of the generated JSON receipt in that case's `result.comparison_sha256`. Copy the entire bundle privately outside Git on the leader. In `verification.comparisons`, map each case to its absolute local `directory` and the parsed `receipt` object. The leader checks the latest passing result, task, receipt bytes, renderer and decoded files. Review content and privacy before approval. Keep all inputs and receipts private.
 
 Only a reviewed prose-only diff may replace `app_checks` with `"prose_only":["README.md","docs/setup.rst"]`. List every changed path relative to the repository root. The leader reads the Git diff between the recorded parent and candidate tree, including deletions and both sides of renames. It accepts only regular, non-executable `.md` and `.rst` paths. Check the content manually. Run the app checks for executable examples, generated inputs or any change that affects the app, even inside a document.
 
@@ -181,12 +186,11 @@ Use the verified VM and absolute checkout path from the run inventory. Keep thes
 "$leader" run-manifest record "$run" 03-proof --prose-vm "$vm" --prose-repo "$checkout" < prose-proof.json
 ```
 
-For example, after recording task keys `02-writer` and `02-reader`, record the following as `02-proof`.
+For example, after recording task keys `02-writer` and `02-reader`, replace the empty `receipt` in this template with the full contents of `cancel.mp4.json` and record it as `02-proof`.
 
 ```json
 {"kind":"verification","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","candidate":"cccccccccccccccccccccccccccccccccccccccc","verified":"cccccccccccccccccccccccccccccccccccccccc","implementer":"02-writer","verifier":"02-reader","verdict":"pass","evidence":"02-search/evidence/replay",
- "user_perceptible":true,"comparison":{"kind":"recordings","before":"/private/evidence/search/parent.mov","after":"/private/evidence/search/candidate.mov",
- "digests":{"before":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","after":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}},
+ "user_perceptible":true,"comparisons":{"cancel":{"directory":"/private/evidence/search","receipt":{}}},
  "app_checks":[{"platform":"desktop","data":"sanitized","steps":"Start a search in a populated workspace and cancel before completion","expected":"The old results stay cleared","observed":"The list remained empty after the request completed","evidence":"02-search/evidence/cancel.mov","verdict":"pass"}]}
 ```
 
@@ -198,17 +202,17 @@ Use the parent as `revision` when recording an improvement before publication. T
 
 ## Replace comparison links
 
-If an attachment expires, authorize the [description edit](publication.md#attachments) for the recorded PR and files. Use only native GitHub attachments. Verify content, privacy, playback and reviewer access again. Record a new `media_update` under a unique key. Set `previous` to the original publication key on the first update and the latest accepted update key thereafter. Provide both URLs even when only one changes.
+If an attachment expires, authorize the [description edit](publication.md#attachments) for the recorded PR and files. Use only native GitHub attachments. Verify content, privacy, playback and reviewer access again. Record a new `media_update` under a unique key. Set `previous` to the original publication key on the first update and the latest accepted update key thereafter. Supply the full confirmed URL map, including unchanged cases.
 
 ```json
-{"kind":"media_update","cycle":"02","number":42,"previous":"02-pr","reason":"Replaced an expired video link","evidence":"02-search/review/playback","before_url":"https://github.com/user-attachments/assets/before","after_url":"https://github.com/user-attachments/assets/after-v2"}
+{"kind":"media_update","cycle":"02","number":42,"previous":"02-pr","reason":"Replaced an expired video link","evidence":"02-search/review/playback","comparison_urls":{"cancel":"https://github.com/user-attachments/assets/comparison-v2"}}
 ```
 
-The leader checks the repository, PR number, recorded head and rendered comparison before saving. Failed updates leave the last accepted pair intact. Reuse an identical event key and payload after interruption. Never edit the journal, create a duplicate PR or replace the verified commit to repair media. Run `check-stack` again before continuing.
+The leader checks the repository, PR number, recorded head and rendered comparison before saving. Failed updates leave the last accepted link intact. Reuse an identical event key and payload after interruption. Never edit the journal, create a duplicate PR or replace the verified commit to repair media. Run `check-stack` again before continuing.
 
 ## Stack inspection
 
-For paired media the leader reads the GitHub-rendered PR body. Use **Before** and **After** as standalone labels or prefix each caption with the label and a colon. Embed screenshots as images or publish recordings as links or video elements. Match the exact approved URLs, including query parameters. Hidden comments and code samples do not count. Manually confirm that reviewers can open both artifacts and see the intended comparison.
+The leader checks the GitHub-rendered PR body for one visible attachment per approved case under its [comparison heading](publication.md#attachments). Embed PNG or animated WebP as an image. Use a playable link or video element for MP4. Match the exact approved URL, including query parameters. Hidden comments and code samples do not count. Open the attachment and confirm that reviewers can see both outcomes.
 
 Run `"$leader" check-stack "$run"` before selecting work, after recording a publication and at wrap-up. It uses read-only `gh` calls against the explicit host and repository. Compare the original target's live SHA with the tested base, review each parent and tree, and inspect the reported checks and review URLs. An empty check list or pending check is inconclusive. Target movement under an open stack requires the [upstream assessment](../SKILL.md#github-pr-stack). This inspection does not apply patches, grant approval or change GitHub.
 

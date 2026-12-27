@@ -6,10 +6,9 @@ import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import timedelta
-from pathlib import Path
 from statistics import median
 
-from constraints import instant, require
+from constraints import instant, require, state_home
 from report import concurrency, leader_usage
 
 
@@ -303,7 +302,7 @@ def refresh(previous, current):
 
 
 def history(current=None, baseline=None):
-    folder = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "auto-maintain-analyze"
+    folder = state_home() / "auto-maintain-analyze"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = folder.stat()
     require(

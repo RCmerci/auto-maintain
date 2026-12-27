@@ -4,6 +4,7 @@ import json
 import re
 import unittest
 
+from comparison_fixture import comparison, uv_env
 from test_operations import TOOLS, Sandbox
 
 ROOT = TOOLS.parents[2]
@@ -19,7 +20,7 @@ class ReferenceChecks(unittest.TestCase):
     def test_local_links_and_json(self):
         for doc in [ROOT / "README.md", *(ROOT / "docs").glob("*.md"), *(ROOT / "skills").rglob("*.md")]:
             for target in re.findall(r"\]\(([^)]+)\)", doc.read_text()):
-                if "://" in target or target.startswith(("./before.", "./after.")):
+                if "://" in target or target in ("./search.png", "./cancel.mp4"):
                     continue
                 filename, _, anchor = target.partition("#")
                 file = (doc.parent / filename).resolve() if filename else doc
@@ -36,7 +37,9 @@ class ReferenceChecks(unittest.TestCase):
 
 class DocumentedFlow(Sandbox):
     def test_documented_proof_and_private_journal(self):
-        journal = self.root / "example"
+        self.env.update(uv_env())
+        self.env["XDG_STATE_HOME"] = str(self.root / "example")
+        journal = self.root / "example/auto-maintain/runs/demo"
         context, *events = examples("run-tools.md")
         self.cli("leader", "run-manifest", "init", journal, data=context)
 
@@ -55,8 +58,10 @@ class DocumentedFlow(Sandbox):
         self.assertIn(timing["diagnosis"]["cause"], prompt)
         save("02-writer", dict(kind="task", cycle="02", phase="implement", item="cancel-search", agent="writer"))
         save("02-frozen", next(e for e in events if e["kind"] == "freeze"))
-        save("02-reader", dict(kind="task", cycle="02", phase="verify", agent="reader"))
+        save("02-reader", dict(kind="task", cycle="02", phase="verify", agent="reader", capture="recordings"))
         result = next(e for e in events if e["kind"] == "result")
+        item, digest = comparison(self.root, "cancel", "02-reader", "02", ".mp4")
+        result["comparison_sha256"] = digest
         fields = {"kind", "cycle", "case"}
         observed = {key: value for key, value in result.items() if key not in fields}
         record = ("leader", "record-result", journal, "02", result["case"], "02-result")
@@ -70,7 +75,9 @@ class DocumentedFlow(Sandbox):
         self.cli(*record, data=observed)
         saved = self.cli("leader", "run-manifest", "show", journal)
         self.assertEqual(saved["events"]["02-result"], result)
-        save("02-proof", next(e for e in events if e["kind"] == "verification"))
+        proof = next(e for e in events if e["kind"] == "verification")
+        proof["comparisons"]["cancel"] = item
+        save("02-proof", proof)
         save(
             "02-accepted", next(e for e in events if e["kind"] == "opportunity" and e["status"] == "improved")
         )

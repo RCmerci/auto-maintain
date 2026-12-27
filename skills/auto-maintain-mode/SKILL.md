@@ -6,7 +6,7 @@ description: Lead time-boxed maintenance on Herdr VMs. Choose work across specia
 # auto-maintain-mode
 
 Run `$auto-maintain-mode <duration> [repo-url]` only on a maintenance request with a positive duration. Honor explicit limits on publication.
-Lead the run in the local Codex chat. Use pi workers on a verified Herdr VM. Each cycle with verified changes contributes one GitHub PR to a single stack for that run.
+Lead the run in the current local agent session. Resolve bundled paths from the directory containing this SKILL.md. Use pi workers on a verified Herdr VM. Each cycle with verified changes contributes one GitHub PR to a single stack for that run.
 Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report missing dependencies without substituting local workers.
 
 ## Decision boundary
@@ -72,7 +72,7 @@ During an active run, handle these messages from the user in the leader chat, in
 ## Worker skills
 
 1. For a new run, resolve `git ls-remote https://github.com/RCmerci/auto-maintain.git HEAD` once. Record the full commit ID as `skills_sha` in the run manifest before dispatch. On resume, use the recorded SHA even if the default branch moved.
-2. Before the first dispatch to each VM, including discovery, send the leader's [preparation script](scripts/prepare-worker-skills.sh) to the VM shell on stdin with `sh -s -- "$vm_run_dir" "$skills_sha"`. Use an absolute, private VM directory unique to this run outside the checkout. The script installs only the pinned specialists under `worker-skills/<sha>/.pi/skills/` and prints the pi workspace path. Leave global skills untouched.
+2. Before the first dispatch to each VM, including discovery, send the leader's [preparation script](scripts/prepare-worker-skills.sh) to the VM shell on stdin with `sh -s -- "$vm_run_dir" "$skills_sha"`. Use an absolute, private VM directory unique to this run outside the checkout. The script installs the pinned specialists and `before-after` under `worker-skills/<sha>/.pi/skills/` and prints the pi workspace path. Leave global skills untouched.
 3. Install and verify the [VM helpers](references/run-tools.md#vm-tasks) separately from the pinned specialists. Include absolute tool paths in each brief. Route all synthetic Logseq graph and server operations through the isolated runner, including discovery, failed setup and cleanup.
 4. Start each Herdr pi pane in that workspace. Pass the target checkout and project rules separately. Before subsequent assignments, rerun the script to verify the snapshot. Use the [pinned brief](references/worker-protocol.md#compose-the-brief) for each specialist. If preparation or path verification fails, withhold dispatch on that VM. Preserve unexpected edits and rebuild in a fresh private directory at the same SHA.
 
@@ -80,7 +80,7 @@ During an active run, handle these messages from the user in the leader chat, in
 
 Use [read-only probes](references/execution.md#preflight) before dispatch. Confirm that the VM can read the target refs and commit with the required identity and signing setup. On the local leader, verify private fetch access to the VM, the active GitHub CLI login, repository permissions and attachment support for each required PR operation.
 
-Run every GitHub update on the local Codex leader using its installed `gh` and the currently logged-in user for the target host. The VM publisher stops after creating and verifying the local commit. The leader privately fetches that exact commit, pushes it using `gh` credentials and handles PR creation, edits and attachments. Never transfer credentials or fall back to a VM, connector or alternate account.
+Run every GitHub update on the local leader using its installed `gh` and the currently logged-in user for the target host. The VM publisher stops after creating and verifying the local commit. The leader privately fetches that exact commit, pushes it using `gh` credentials and handles PR creation, edits and attachments. Never transfer credentials or fall back to a VM, connector or alternate account.
 
 Record separate [action grants](references/publication.md#authority) for the VM and leader under the user's authorization for the repo and run. Share approved files only as GitHub PR body attachments. If a decision is needed, ask once about the missing authority or capability and continue independent read-only discovery while waiting. If publication is blocked, preserve verified work and pause the stack.
 
@@ -89,7 +89,7 @@ Agree on early merges as part of publication planning. When asking about publica
 ## Discovery and mode selection
 
 - Check Herdr and the publication plan. Assign a unique branch-safe run ID. Lock the isolated [target checkout](#target-repository) for this run and read project rules and available run history. Never start another run on a locked checkout.
-- Start a private [run manifest](references/run-tools.md#leader-journal) for recovery. Record task ownership, resources, decisions, PRs and evidence as they change. Keep each identifier stable across retries.
+- Start the private [run manifest](references/run-tools.md#leader-journal) under `auto-maintain/runs/<run_id>` in the local state directory. Record task ownership, resources, decisions, PRs and evidence as they change. Keep each identifier stable across retries.
 - Prepare [worker skills](#worker-skills). Record the target SHA, baseline checks, recent coverage and planned questions. Check the repository's workflows, ownership boundaries and previous findings for useful signals.
 - Choose [discovery questions](references/discovery.md) based on the evidence needed. Assign pinned specialists to investigate them read-only. Record missing prerequisites. A discovery cycle creates no branch or PR.
 - Compare findings in the [opportunity list](references/run-tools.md#opportunities-and-coverage). Independent investigators may continue on isolated revisions during implementation and verification. Publication requires exclusive access. Revalidate findings before acting on a changed tip.
@@ -104,7 +104,7 @@ Agree on early merges as part of publication planning. When asking about publica
 
 ## Implementation cycle
 
-Give each specialist a [worker brief](references/execution.md#worker-lifecycle) with the [role and reporting protocol](references/worker-protocol.md). Plan [evidence](references/product-evidence.md) and establish a baseline for the affected workflow before editing.
+Give each specialist a [worker brief](references/execution.md#worker-lifecycle) with the [role and reporting protocol](references/worker-protocol.md). Plan [evidence](references/product-evidence.md) and establish a baseline for the affected workflow before editing. For [comparison screenshots or recordings](references/product-evidence.md#capture-on-the-vm), have VM workers use `before-after` for capture, side-by-side layout, titles and styling. The leader defines acceptance criteria and reviews the finished comparison against the originals.
 
 1. **Prepare.** Confirm the stack tip. Explain the cause of the defect and [reassess event ordering](references/execution.md#timing-diagnosis) when new evidence warrants it. Select [independent checks](references/run-tools.md#independent-verification) that cover material risks and known failures. Share the relevant findings and expected outcomes with the workers. Queue unrelated findings.
 2. **Execute.** Use [begin and checkpoint](references/execution.md#checkout) at the confirmed tip. Assign an integration owner. Give writers disjoint scopes or serialize writes. Let them choose self-checks that catch likely mistakes. Avoid assigning a full build and suite to every role by default.
@@ -120,7 +120,7 @@ Give each specialist a [worker brief](references/execution.md#worker-lifecycle) 
 - The first PR targets the original branch. Each subsequent PR targets the preceding PR's head branch and starts from its recorded head SHA.
 - Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
 - After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Use one [permit and receipt](references/publication.md) for each approved commit, fetch, push and PR operation. Open one ready-for-review PR. Never force-push, merge, or deploy.
-- Classify user impact in every mode. Explain any negative classification. For user-perceptible app changes, [attach paired Before and After captures](references/product-evidence.md#deliver-to-github) to the PR body. Inspect both before advancing and [record replacement links](references/run-tools.md#replace-comparison-links) if media expires. Describe observable non-GUI changes with matched inputs and results.
+- Classify user impact in every mode. Explain any negative classification. For user-perceptible app changes, [attach each approved before-after output](references/product-evidence.md#deliver-to-github) to the PR body. Keep both originals private. Inspect the rendered comparison before advancing and [record replacement links](references/run-tools.md#replace-comparison-links) if media expires. Describe observable non-GUI changes with matched inputs and results.
 - Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
 - Record the base branch and SHA, intended head branch, candidate tree, frozen index tree, and verifier's tree ID in the journal. Save the published tree ID, commit SHA, PR URL, and status.
 - On retry, inspect local commits, remote refs, and existing PRs for this branch pair. Reuse a matching PR or finish a partial publication without repeating completed steps.

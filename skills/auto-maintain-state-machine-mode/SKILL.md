@@ -27,7 +27,7 @@ description: Use in an assigned auto-maintain cycle to investigate, implement, o
 
 For a model check, use `verification.py run` with the assigned model, configuration, bounds and result fields. Interpret the trace against the implementation and explain which interleavings were explored.
 
-Report the relevant events, guards, expected and actual effects, reproduction steps and limits. Include a short violating path if found. Diagram the states when useful. For a repair, also supply your side of the product replay. Capture visible app symptoms with matched screenshots or real-time clips.
+Report the relevant events, guards, expected and actual effects, reproduction steps and limits. Include a short violating path if found. Diagram the states when useful. For a repair, also supply your side of the product replay. For visible symptoms, report the trigger and outcome. Use the assigned `before-after` skill for any visual evidence.
 
 ## Skip when
 
