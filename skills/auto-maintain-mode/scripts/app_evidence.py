@@ -242,19 +242,26 @@ class ComparisonHTML(HTMLParser):
             self.capture("recordings", attrs.get("src"))
 
     def capture(self, kind, url):
-        if url and self.in_video and kind == "recordings":
-            source = urlsplit(url)
-            if source.scheme == "https" and source.netloc == "private-user-images.githubusercontent.com":
-                for case, link in self.links.items():
-                    asset = urlsplit(link).path.split("/")[-1]
-                    if re.fullmatch(r"/[0-9]+/[0-9]+-" + re.escape(asset) + r"\.(mp4|mov|webm)", source.path):
+        if not url:
+            return
+        source = urlsplit(url)
+        if source.scheme == "https" and source.netloc == "private-user-images.githubusercontent.com":
+            if kind == "screenshots":
+                extensions = r"png|webp|jpe?g|gif"
+            elif self.in_video:
+                extensions = r"mp4|mov|webm"
+            else:
+                return
+            for case, link in self.links.items():
+                asset = re.escape(urlsplit(link).path.split("/")[-1])
+                if re.fullmatch(rf"/[0-9]+/[0-9]+-{asset}\.(?:{extensions})", source.path):
+                    if kind == "recordings":
                         self.signed.append(case)
-                        url = link
-                        break
-                else:
-                    return
-        if url:
-            self.events.append((kind, url, self.cell))
+                    url = link
+                    break
+            else:
+                return
+        self.events.append((kind, url, self.cell))
 
     def capture_link(self):
         if self.link:

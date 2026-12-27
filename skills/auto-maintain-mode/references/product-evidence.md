@@ -84,9 +84,9 @@ Use the bundled Python script on reviewed captures in a private directory. Video
 ```sh
 python3 "$tools/media.py" inspect capture.mp4
 python3 "$tools/media.py" frames capture.mp4 frames --interval 2
-python3 "$tools/media.py" verify-upload comparison.mp4 "$url" --host "$host" --sha256 "$digest" --redirect-host "$approved_host"
+python3 "$tools/media.py" verify-upload comparison.mp4 "$url" --host "$host" --sha256 "$digest"
 ```
 
 `inspect` reports the digest, stream, decoded frame count, duration and packet timestamp anomalies. If the container omits the duration, `inspect` and `verify-upload` report `null` for that field. Both still require decoded frames. Reordered presentation timestamps alone do not prove a bad capture. Review frames and the contact sheet against the original.
 
-For published recordings, use `verify-upload` once per attachment. Supply only authorized redirect hosts, one flag per host. The command checks the downloaded bytes against the approved file and runs the same full decode as `inspect` on that file. Review the returned `video` timing and frame counts. Avoid a second raw FFmpeg decode. Probe and decode diagnostics include a line count, a short sample and a private log path. Inspect relevant lines locally and remove the log after review. Check actual in-page playback separately.
+For published recordings, use `verify-upload` once per attachment. The standard GitHub attachment redirect is covered by [publication defaults](publication.md). Pass `--redirect-host "$approved_host"` once per additional authorized host. The command checks the downloaded bytes against the approved file and runs the same full decode as `inspect` on that file. Review the returned `video` timing and frame counts. Avoid a second raw FFmpeg decode. Probe and decode diagnostics include a line count, a short sample and a private log path. Inspect relevant lines locally and remove the log after review. Check actual in-page playback separately.

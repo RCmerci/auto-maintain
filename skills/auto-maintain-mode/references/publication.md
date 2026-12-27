@@ -16,7 +16,7 @@ Record the observed VM committer name in the commit grant. Create a separate lea
 {"kind":"authorization","cycle":"00","run_id":"demo","repo_id":123,"destination":"github.com/owner/repo","location":"leader","actor":"approved-login","source":"ssh://user@machine/path/to/checkout","actions":["fetch","push","create","edit","attach"],"evidence":"User approval for this repository and run"}
 ```
 
-Include only authorized actions. Record `resume` only when authorized. Set `redirect_hosts` to the exact additional HTTPS hosts approved for reviewer downloads, if any. Use a private bare repository on the leader with an HTTPS `origin` for the confirmed GitHub repository. Push uses `gh auth git-credential` for this command only.
+Include only authorized actions. Record `resume` only when authorized. For `https://github.com/user-attachments/assets/<id>`, the verifier accepts a direct HTTPS redirect to `github-production-user-asset-6210df.s3.amazonaws.com` by default. Set `redirect_hosts` to the exact additional HTTPS hosts approved for reviewer downloads, if any. Use a private bare repository on the leader with an HTTPS `origin` for the confirmed GitHub repository. Push uses `gh auth git-credential` for this command only.
 
 ## One operation
 
@@ -59,13 +59,13 @@ Use a separate heading for each case. Include its ID exactly after `Comparison:`
 ![](./cancel.mp4)
 ```
 
-For a sequence of checkpoints, use the case ID with the `.webp` suffix. On edits, keep every unchanged URL in the body and provide only the files being reattached. The approved output bytes must stay identical. The reader matches signed video players by asset ID without exposing signed URLs.
+For a sequence of checkpoints, use the case ID with the `.webp` suffix. On edits, keep every unchanged URL in the body and provide only the files being reattached. The approved output bytes must stay identical. The reader matches signed images and video players by GitHub asset ID without exposing signed URLs. For video slots, it accepts either the approved empty-alt Markdown wrapper or the bare attachment URL produced by `gh`.
 
 For a later warning or counterexample, the leader chooses the exact affected PRs and composes each complete replacement body. Check the prior raw body digest and preserve the other sections. A new `counterexample` slot requires its own **Counterexample** label, file and approval. It may use a different medium from the comparison. Keep the original approved files at their recorded paths for the entire stack. For new and retained attachments, both publication readback and inspection verify the approved bytes, media signature, reviewer download path and rendered placement. Retained attachments are downloaded for comparison and never reuploaded. The leader assesses privacy, relevance and playback.
 
 ## Interruption
 
-For an uncertain create or edit, run `"$leader" inspect-publication "$run" < permit.json` on the leader with the original permit and approved media available at their recorded paths. This read-only command checks the journal fingerprint, matching PR, actor, branches, commits, file set, body, rendered links and downloadable bytes. A nonzero result requires inspection. Compare the full PR if the returned diff is truncated. A badge marker or rewritten video slot is diagnostic only. The signed player check compares GitHub asset IDs without following or printing signed player URLs. Use [recording verification](product-evidence.md) for bounded decode diagnostics and review actual playback in the rendered page separately. Unknown body changes may prevent attachment matching. The command never creates an operation, alters a PR or records a receipt.
+For an uncertain create or edit, run `"$leader" inspect-publication "$run" < permit.json` on the leader with the original permit and approved media available at their recorded paths. This read-only command checks the journal fingerprint, matching PR, actor, branches, commits, file set, body, rendered links and downloadable bytes. A nonzero result requires inspection. Compare the full PR if the returned diff is truncated. A badge marker is diagnostic only. Changes outside the approved attachment substitutions still fail the body check. Use [recording verification](product-evidence.md) for bounded decode diagnostics and review actual playback in the rendered page separately. Unknown body changes may prevent attachment matching. The command never creates an operation, alters a PR or records a receipt.
 
 Treat a failed response as an unknown outcome. A partial attachment upload can still change the PR. Keep the original handoff and inspect the checkout, exact refs, branch pair, PR body and uploaded files as applicable. A completed invocation returns its saved receipt on replay from the same account and host. A started invocation without a saved receipt cannot run again with that permit.
 

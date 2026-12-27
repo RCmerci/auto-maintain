@@ -690,6 +690,18 @@ else:
                 (self.root / "fixture").write_text(json.dumps(fixture))
                 self.call("check-stack", self.run, success=media in (link, video))
 
+    def test_stack_signed_images_match_only_approved_assets(self):
+        fixture, _, _ = self.stack_fixture("screenshots")
+        for suffix, valid in (("comparison.png", True), ("comparison.webp", True),
+                              ("other.png", False), ("comparison.mp4", False)):
+            src = f"https://private-user-images.githubusercontent.com/12/34-{suffix}?signature=private"
+            for url in (src, src.replace(".com/", ".com.invalid/")):
+                fixture["repos/a/b/pulls/7"]["body_html"] = (
+                    f'<h3>Comparison</h3><a href="{url}"><img src="{url}"></a>'
+                )
+                (self.root / "fixture").write_text(json.dumps(fixture))
+                self.call("check-stack", self.run, success=valid and url == src)
+
     def test_stack_signed_video_matches_only_the_approved_asset(self):
         fixture, _, _ = self.stack_fixture()
         for asset in ("comparison", "unrelated"):

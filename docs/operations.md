@@ -130,7 +130,7 @@ The agent approves each action, destination, text and capture. See [publication]
 | G05 | `create` | Ready PR, base, head, title, body, actor and identity |
 | G06 | `audit`, `permit` | Reviewed paths, excluded capture bytes and media digests |
 | G07 | `create`, `edit` | Native description attachments and returned URLs |
-| G08 | `check-stack` | Case headings, exact links and signed video player identities |
+| G08 | `check-stack` | Case headings, exact links and signed image and video identities |
 | G09 | `leader.py apply-publication` | HTTPS reviewer download, allowed hosts and matching bytes |
 | G10 | `media_update` | Same PR and head, latest comparison predecessor |
 | G11 | `edit` | One approved description, prior body digest and preserved links |

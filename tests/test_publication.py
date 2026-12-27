@@ -72,6 +72,7 @@ elif args[:2] in (["pr","create"],["pr","edit"]):
             url="https://github.com/user-attachments/assets/"+Path(src).stem
             body=body.replace(src,url)
             if src.endswith(".mp4") and (root/"signed").exists():
+                body=body.replace("![]("+url+")",url)
                 player = "https://private-user-images.githubusercontent.com/12/34-" + Path(src).stem + ".mp4?signature=private"
                 html=html.replace("![]("+src+")",'<video src="'+player+'"></video>')
             else:
@@ -98,7 +99,11 @@ assert "--location" not in args and "--disable" in args
 url=next(x for x in args if x.startswith("https://"))
 dest=Path(args[args.index("--output")+1])
 headers=Path(args[args.index("--dump-header")+1])
-if (root/"redirect").exists():
+redirect=root/"redirect-host"
+if redirect.exists() and "/user-attachments/assets/" in url:
+    headers.write_text(f"HTTP/2 302\nLocation: https://{redirect.read_text()}/{url.split('/')[-1]}\n\n")
+    print("302")
+elif (root/"redirect").exists():
     headers.write_text("HTTP/2 302\nLocation: https://unrelated.example/data\n\n")
     print("302")
 else:
@@ -287,7 +292,7 @@ class RecordingInspection(PublicationFixture):
         self.assertTrue(receipt["comparison_urls"]["comparison"].endswith("/comparison"))
         self.assertNotIn("signature=", json.dumps(receipt))
 
-    def test_report_rewritten_video_slots_without_accepting_a_changed_body(self):
+    def test_accept_rewritten_video_slots_without_accepting_a_changed_body(self):
         head = self.perform(self.permit("commit", message="a"))["head"]
         self.perform(self.permit("fetch", source=self.source, head=head))
         self.perform(self.permit("push", head=head))
@@ -304,8 +309,10 @@ class RecordingInspection(PublicationFixture):
         )
         path.write_text(json.dumps(pr))
         args = ("leader", "inspect-publication", self.run)
-        report = self.cli(*args, data=ticket, ok=False)
-        self.assertEqual(set(report["differences"]), {"body"})
+        report = self.cli(*args, data=ticket)
+        self.assertTrue(report["matches"])
+        path.write_text(json.dumps(dict(pr, body=pr["body"] + " unrelated edit")))
+        self.assertIn("body", self.cli(*args, data=ticket, ok=False)["differences"])
         self.assertEqual(report["signed_players"], ["comparison"])
         self.assertNotIn("signature=", json.dumps(report))
         pr["body_html"] = pr["body_html"].replace("34-comparison", "34-unrelated")
@@ -371,6 +378,25 @@ class Publication(PublicationFixture):
         self.cli(*args, ok=False)
         self.assertFalse((self.root / "writes").exists())
 
+    def test_default_attachment_redirect_is_specific_to_github(self):
+        media = self.media["comparison"]
+        redirect = self.root / "redirect-host"
+        storage = "github-production-user-asset-6210df.s3.amazonaws.com"
+
+        def verify(host, *extra, ok=True):
+            return self.cli(
+                "media", "verify-upload", media["path"],
+                f"https://{host}/user-attachments/assets/comparison",
+                "--host", host, "--sha256", media["sha256"], *extra, ok=ok,
+            )
+
+        redirect.write_text(storage)
+        self.assertTrue(verify("github.com")["verified"])
+        verify("enterprise.example", ok=False)
+        self.assertTrue(verify("enterprise.example", "--redirect-host", storage)["verified"])
+        redirect.write_text(storage + ".example")
+        verify("github.com", ok=False)
+
     def test_read_only_pr_inspection_and_explicit_journal_steps(self):
         head = self.perform(self.permit("commit", message="a"))["head"]
         self.perform(self.permit("fetch", source=self.source, head=head))
@@ -402,6 +428,7 @@ class Publication(PublicationFixture):
         self.assertEqual(self.cli("leader", "progress", self.run)["prs"][0]["number"], 4)
 
     def test_round_trip(self):
+        (self.root / "redirect-host").write_text("github-production-user-asset-6210df.s3.amazonaws.com")
         permit = self.permit("commit", message="a")
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
         self.perform(dict(permit, tree="c" * 40), ok=False)

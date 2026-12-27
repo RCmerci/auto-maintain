@@ -234,8 +234,8 @@ def inspect_publication(state, ticket):
                     spec["body"].splitlines(), body.splitlines(), "approved", "observed", lineterm=""
                 )
             )[:2048]
-            plain = body[: badge.start()] if badge else body
-            match = match_body(ticket, plain, slots) or match_body(ticket, plain, slots, video_links=True)
+            if badge:
+                match = match_body(ticket, body[: badge.start()], slots)
         if match:
             links = attachment_links(ticket, uploaded_links(ticket, slots, match))
             parser = ComparisonHTML(links)

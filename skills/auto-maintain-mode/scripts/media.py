@@ -16,13 +16,21 @@ from app_evidence import ComparisonHTML, check_format
 from constraints import file_digest, label, require
 
 
+GITHUB_ASSET_HOST = "github-production-user-asset-6210df.s3.amazonaws.com"
+
+
 def download(url, allowed, expected, folder):
     headers = folder / "headers"
     content = folder / "download"
+    from_github_asset = False
     for _ in range(6):
         parsed = urlsplit(url)
         require(
-            parsed.scheme == "https" and parsed.netloc in allowed,
+            parsed.scheme == "https"
+            and (
+                parsed.netloc in allowed
+                or (from_github_asset and parsed.netloc == GITHUB_ASSET_HOST)
+            ),
             "Unexpected attachment redirect. Inspect the reviewer access path",
         )
         result = subprocess.run(
@@ -61,6 +69,9 @@ def download(url, allowed, expected, folder):
             result.stdout.strip() in ("301", "302", "303", "307", "308") and len(locations) == 1,
             "Unverified response from attachment host",
         )
+        from_github_asset = parsed.netloc == "github.com" and re.fullmatch(
+            r"/user-attachments/assets/[a-zA-Z0-9-]+", parsed.path
+        ) is not None
         url = urljoin(url, locations[0].strip())
     raise SystemExit("Too many redirects while verifying an attachment")
 
@@ -95,19 +106,22 @@ def stage_media(folder, spec):
     return files
 
 
-def match_body(ticket, body_text, files, video_links=False):
+def match_body(ticket, body_text, files):
     spec = ticket["request"]
     host = re.escape(ticket["target"]["host"])
     body = spec["body"].strip()
     pattern = re.escape(body)
+    asset = f"https://{host}/user-attachments/assets/[a-zA-Z0-9-]+(?:[?]raw=true)?"
     for path in files.values():
-        slot = f"![]({path})" if video_links and path.endswith((".mov", ".webm", ".mp4")) else path
-        if slot not in body:
-            return None
-        pattern = pattern.replace(
-            re.escape(slot),
-            f"(https://{host}/user-attachments/assets/[a-zA-Z0-9-]+(?:[?]raw=true)?)",
-        )
+        video = f"![]({path})"
+        if path.endswith((".mov", ".webm", ".mp4")) and video in body:
+            # gh can replace the entire video image tag with a bare attachment URL.
+            slot = video
+            replacement = rf"(?:!\[\]\(({asset})\)|({asset}))"
+        else:
+            slot = path
+            replacement = f"({asset})"
+        pattern = pattern.replace(re.escape(slot), replacement)
     return re.fullmatch(pattern, body_text.strip())
 
 
@@ -134,7 +148,8 @@ def read_media(ticket, pr, files, rendered, folder):
 
 def uploaded_links(ticket, files, match):
     body = ticket["request"]["body"]
-    return dict(zip(sorted(files, key=lambda key: body.index(files[key])), match.groups()))
+    urls = (url for url in match.groups() if url is not None)
+    return dict(zip(sorted(files, key=lambda key: body.index(files[key])), urls))
 
 
 def verify_links(ticket, links, files, rendered, folder, parser):
