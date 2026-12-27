@@ -328,8 +328,32 @@ def transcript_lines(text):
     return text.removesuffix("\n").split("\n")
 
 
-def scrollbar_disappeared(reviewed, live, vm, name):
-    """Verify scrollbar removal across the entire visible body, excluding scrollback."""
+def scrollback_thumb_redrawn(before, after, width):
+    """Verify scrollback differs only in scrollbar thumb cells across full-width tracks."""
+    if any(terminal_width(row) != width for row in before + after):
+        return False
+    if any(old[:-1] != new[:-1] for old, new in zip(before, after)):
+        return False
+    return all({row[-1] for row in rows} == {"│", "┃"} for rows in (before, after))
+
+
+def decorated_to_plain(decorated, plain, width):
+    """Verify decorated rows are plain text padded to a complete thin-then-thick scrollbar."""
+    if len(decorated) != len(plain) or len(decorated) < 10:
+        return False
+    if decorated[-6:] != plain[-6:]:
+        return False
+    body, plain_body = decorated[:-6], plain[:-6]
+    if any(terminal_width(row) != width for row in body):
+        return False
+    track = "".join(row[-1] for row in body)
+    if not re.fullmatch("│{2,}┃{2,}", track):
+        return False
+    return all(old[:-1].rstrip(" ") == new for old, new in zip(body, plain_body))
+
+
+def only_scrollbar_changed(reviewed, live, vm, name):
+    """Verify scrollbar-only changes, including a redrawn decorated visible viewport."""
     before, after = transcript_lines(reviewed), transcript_lines(live)
     if len(before) != len(after) or len(before) < 10 or before[-6:] != after[-6:]:
         return False
@@ -339,19 +363,26 @@ def scrollbar_disappeared(reviewed, live, vm, name):
     if not re.fullmatch("─+", footer[1]) or footer[3] != footer[1]:
         return False
     width = len(footer[1])
-    end = len(before) - 6
     visible = transcript_lines(herdr(vm, "agent", "read", name, "--source", "visible", output=False))
+    if len(visible) < 10:
+        return False
     start = len(after) - len(visible)
-    if start < 0 or before[:start] != after[:start]:
+    if start < 0:
         return False
-    if visible not in (before[start:], after[start:]):
+    before_history, after_history = before[:start], after[:start]
+    history_changed = before_history != after_history
+    if history_changed and not scrollback_thumb_redrawn(before_history, after_history, width):
         return False
-    if any(terminal_width(row) != width for row in before[start:end]):
-        return False
-    track = "".join(row[-1] for row in before[start:end])
-    if not re.fullmatch("│{2,}┃{2,}", track):
-        return False
-    return all(before[i][:-1].rstrip(" ") == after[i] for i in range(start, end))
+    before_visible, after_visible = before[start:], after[start:]
+    if visible in (before_visible, after_visible):
+        if before_visible == after_visible:
+            return history_changed
+        return decorated_to_plain(before_visible, after_visible, width)
+    return (
+        before_visible == after_visible
+        and history_changed
+        and decorated_to_plain(visible, before_visible, width)
+    )
 
 
 def execute(state, action, spec, record, root):
@@ -397,7 +428,7 @@ def stop_reviewed(state, key, previous, record, root):
     require(previous == root / f"{key}-{digest(content)}.txt", "Worker archive changed")
     status, path = archive_transcript(task, key, root)
     require(status in ("done", "idle"), "Active or uncertain worker")
-    if previous != path and not scrollbar_disappeared(content.decode(), path.read_text(), vm, name):
+    if previous != path and not only_scrollbar_changed(content.decode(), path.read_text(), vm, name):
         change = dict(
             status="review_required", transcript=str(path), sha256=file_digest(path), previous=str(previous)
         )

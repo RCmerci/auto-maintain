@@ -218,6 +218,141 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
             show(agent, live, viewport)
             self.assertEqual(self.cli(*args)["status"], "exited")
 
+    def scrollback_fixture(self):
+        width = 119
+        footer = ["", "─" * width, "", "─" * width, "workspace", "usage"]
+        scroll = [
+            ("history " + str(n)).ljust(width - 1) + ("┃" if (n // 4) % 2 == 0 else "│")
+            for n in range(160)
+        ]
+        return scroll, ["result " + str(n) for n in range(34)] + footer
+
+    @staticmethod
+    def swap_thumb(rows, indices=range(44)):
+        return [
+            row[:-1] + ("│" if row[-1] == "┃" else "┃") if n in indices else row
+            for n, row in enumerate(rows)
+        ]
+
+    def show_transcript(self, text, visible):
+        active = self.root / "active"
+        agent = json.loads(active.read_text())
+        active.write_text(
+            json.dumps(
+                dict(
+                    agent,
+                    text="\n".join(text) + "\n",
+                    visible="\n".join(visible) + "\n",
+                    text_raw=True,
+                    visible_raw=True,
+                )
+            )
+        )
+
+    def test_close_accepts_scrollback_thumb_redraw_only(self):
+        self.worker_call("start")
+        scroll, viewport = self.scrollback_fixture()
+        swapped = self.swap_thumb(scroll)
+        self.show_transcript(scroll + viewport, viewport)
+        self.worker_call("status")
+        args = ("leader", "close-task", self.run, "case1")
+        history = list(swapped)
+        history[10] = history[10].replace("history", "changed")
+        for label, text, visible in (
+            ("history", history + viewport, viewport),
+            ("body", swapped + ["changed"] + viewport[1:], viewport),
+            ("view", swapped + viewport, ["changed"] + viewport[1:]),
+            ("footer", swapped + viewport[:-1] + ["usage 2"], viewport[:-1] + ["usage 2"]),
+            ("bar", swapped[:5] + [swapped[5][:-1] + " "] + swapped[6:] + viewport, viewport),
+            ("width", swapped[:7] + [swapped[7][:-1]] + swapped[8:] + viewport, viewport),
+            ("truncated", swapped + viewport, viewport[-6:]),
+            ("empty", swapped + viewport, [""]),
+        ):
+            self.show_transcript(text, visible)
+            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
+            self.assertTrue((self.root / "active").exists(), label)
+        width = len(viewport[-5])
+        decorated = [
+            line.ljust(width - 1) + bar
+            for line, bar in zip(viewport[:-6], "│" * 28 + "┃" * 6)
+        ]
+        altered = list(decorated)
+        altered[3] = altered[3].replace("result 3", "result X")
+        partial = list(decorated)
+        partial[5] = partial[5][:-1] + " "
+        for label, shown in (
+            ("decorated-body", altered + viewport[-6:]),
+            ("decorated-partial", partial + viewport[-6:]),
+            ("decorated-footer", decorated + viewport[-6:-1] + ["usage 2"]),
+        ):
+            self.show_transcript(swapped + viewport, shown)
+            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
+            self.assertTrue((self.root / "active").exists(), label)
+        self.show_transcript(swapped + viewport, decorated + viewport[-6:])
+        self.assertEqual(self.cli(*args)["status"], "exited")
+
+    def test_close_rejects_invalid_scrollback_track_structures(self):
+        self.worker_call("start")
+        scroll, viewport = self.scrollback_fixture()
+        incomplete = scroll[:100] + [scroll[100][:-1] + " "] + scroll[101:]
+        narrow = scroll[:100] + [scroll[100][:-1]] + scroll[101:]
+        border = [row[:-1] + "│" for row in scroll]
+        footer = ["", "─" * 90, "", "─" * 90, "workspace", "usage"]
+        bad_footer = ["result " + str(n) for n in range(34)] + footer
+        args = ("leader", "close-task", self.run, "case1")
+        for label, before, view in (
+            ("incomplete", incomplete, viewport),
+            ("width", narrow, viewport),
+            ("footer-width", scroll, bad_footer),
+            ("single-bar", border, viewport),
+        ):
+            self.show_transcript(before + view, view)
+            self.worker_call("status")
+            self.show_transcript(self.swap_thumb(before) + view, view)
+            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
+            self.assertTrue((self.root / "active").exists(), label)
+
+    def test_close_accepts_combined_scrollback_thumb_and_viewport_scrollbar(self):
+        width = 119
+        footer = ["", "─" * width, "", "─" * width, "workspace", "usage"]
+        body = ["result " + str(n) for n in range(34)]
+        decorated = [line.ljust(width - 1) + bar for line, bar in zip(body, "│" * 28 + "┃" * 6)]
+        scroll, _ = self.scrollback_fixture()
+        swapped = self.swap_thumb(scroll, set(range(44)) | {100, 120, 140, 159})
+        for key, name, visible in (
+            ("case1", "one", decorated + footer),
+            ("case2", "two", body + footer),
+        ):
+            options = (
+                {}
+                if key == "case1"
+                else dict(task=key, agent=name, directory="/vm/tasks/" + key, leases=["build:" + key])
+            )
+            self.worker_call("start", **options)
+            self.show_transcript(scroll + decorated + footer, decorated + footer)
+            self.worker_call("status", **options)
+            args = ("leader", "close-task", self.run, key)
+            if key == "case1":
+                for label, text, shown in (
+                    (
+                        "history",
+                        swapped[:20]
+                        + [swapped[20].replace("history", "changed")]
+                        + swapped[21:]
+                        + body
+                        + footer,
+                        visible,
+                    ),
+                    ("body", swapped + ["changed"] + body[1:] + footer, ["changed"] + body[1:] + footer),
+                    ("footer", swapped + body + footer[:-1] + ["usage 2"], body + footer[:-1] + ["usage 2"]),
+                    ("view", swapped + body + footer, ["changed"] + body[1:] + footer),
+                ):
+                    self.show_transcript(text, shown)
+                    self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
+                    self.assertTrue((self.root / "active").exists(), label)
+            self.show_transcript(swapped + body + footer, visible)
+            self.assertEqual(self.cli(*args)["status"], "exited")
+
     def test_status_records_every_read_and_reuses_unchanged_archive(self):
         self.run = self.run.rename(self.root / self.ctx["run_id"])
         self.worker_call("start")
