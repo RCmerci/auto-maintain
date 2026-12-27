@@ -56,7 +56,7 @@ During an active run, handle these messages from the user in the leader chat, in
 2. Isolate independent work. Serialize conflicting writes and exclusive resources. Resolve uncertain ownership before reusing anything.
 3. Never retry a failed approach without new evidence or a revised hypothesis.
 4. Independently exercise the affected operation on the frozen tree. For app behavior, [use the running app](references/product-evidence.md#exercise-the-running-app). For non-GUI changes, explain the choice of interface and exercise the actual command, API, service, build or test. [Verified prose-only diffs](references/run-tools.md#independent-verification) may omit execution. Missing or failed required evidence blocks acceptance and publication.
-5. [Match actual use](references/product-evidence.md#choose-data-and-access). Prefer authorized real data or a sanitized copy. When login is required, check `secrets` for a dedicated test account and use it through the normal sign-in flow. Keep sensitive data out of reports.
+5. [Match actual use](references/product-evidence.md#choose-data-and-access). Prefer authorized real data or a sanitized copy. When login is required, use the `swarm_heart.list_secrets` MCP tool to find a dedicated test account by name and description, then sign in through the app’s normal login flow without exposing credentials. Keep sensitive data out of reports.
 
 ## Time budget
 
