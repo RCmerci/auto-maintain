@@ -52,6 +52,7 @@ def video_packet(message):
 def record(raw, seconds):
     proto, service = grpc.protos_and_services("capture.proto")
     metadata = authorization()
+    duration_us = round(seconds * 1_000_000)
     stamps = []
     with grpc.insecure_channel(HOST, options=[("grpc.enable_http_proxy", 0)]) as channel:
         client = service.StreamServiceStub(channel)
@@ -81,6 +82,8 @@ def record(raw, seconds):
                             print("Recording started", flush=True)
                         elif stamp <= stamps[-1]:
                             raise ValueError("Non-increasing capture timestamps.")
+                        elif stamp - stamps[0] >= duration_us:
+                            break
                         stamps.append(stamp)
                         out.write(data)
         finally:
@@ -93,7 +96,7 @@ def record(raw, seconds):
 
 def mux(raw, stamps, seconds, output):
     # A still desktop may stop producing packets. Preserve the final frame through the requested end.
-    end = max(stamps[0] + round(seconds * 1_000_000), stamps[-1] + 1)
+    end = stamps[0] + round(seconds * 1_000_000)
     with av.open(str(raw), format="h264") as source, av.open(str(output), "w") as dest:
         stream = dest.add_stream_from_template(source.streams.video[0])
         packets = (packet for packet in source.demux(video=0) if packet.size)
@@ -105,8 +108,13 @@ def mux(raw, stamps, seconds, output):
             dest.mux(packet)
     with av.open(str(output)) as result:
         count = sum(1 for _ in result.decode(video=0))
-        if count != len(stamps) or not result.duration or abs(result.duration / av.time_base - seconds) > .15:
-            raise ValueError("Decoded frame count or duration mismatch.")
+        if count != len(stamps):
+            raise ValueError(f"Decoded {count} frames from {len(stamps)} video packets.")
+        if result.duration is None:
+            raise ValueError(f"Missing MP4 duration. Expected {seconds:g} seconds.")
+        duration = result.duration / av.time_base
+        if abs(duration - seconds) > .15:
+            raise ValueError(f"MP4 duration was {duration:.6f} seconds. Expected {seconds:g} seconds.")
 
 
 def main():
