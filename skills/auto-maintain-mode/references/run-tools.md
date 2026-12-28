@@ -202,17 +202,17 @@ Use the parent as `revision` when recording an improvement before publication. T
 
 ## Replace comparison links
 
-If an attachment expires, authorize the [description edit](publication.md#attachments) for the recorded PR and files. Use only native GitHub attachments. Verify content, privacy, playback and reviewer access again. Record a new `media_update` under a unique key. Set `previous` to the original publication key on the first update and the latest accepted update key thereafter. Supply the full confirmed URL map, including unchanged cases.
+If an attachment expires, authorize the [description edit](publication.md#attachments) for the recorded PR and files. Use only native GitHub attachments. Repeat the [automated attachment checks](product-evidence.md#deliver-to-github) for each replacement. Record a new `media_update` under a unique key. Set `previous` to the original publication key on the first update and the latest accepted update key thereafter. Supply the full confirmed URL map, including unchanged cases.
 
 ```json
-{"kind":"media_update","cycle":"02","number":42,"previous":"02-pr","reason":"Replaced an expired video link","evidence":"02-search/review/playback","comparison_urls":{"cancel":"https://github.com/user-attachments/assets/comparison-v2"}}
+{"kind":"media_update","cycle":"02","number":42,"previous":"02-pr","reason":"Replaced an expired video link","evidence":"02-search/review/verify-upload","comparison_urls":{"cancel":"https://github.com/user-attachments/assets/comparison-v2"}}
 ```
 
-The leader checks the repository, PR number, recorded head and rendered comparison before saving. Failed updates leave the last accepted link intact. Reuse an identical event key and payload after interruption. Never edit the journal, create a duplicate PR or replace the verified commit to repair media. Run `check-stack` again before continuing.
+The leader checks the repository, PR number, recorded head and attachment check results before saving. Failed updates leave the last accepted link intact. Reuse an identical event key and payload after interruption. Never edit the journal, create a duplicate PR or replace the verified commit to repair media. Run `check-stack` again before continuing.
 
 ## Stack inspection
 
-The leader checks the GitHub-rendered PR body for one visible attachment per approved case under its [comparison heading](publication.md#attachments). Embed PNG or animated WebP as an image. Use a playable link or video element for MP4. Match the exact approved URL, including query parameters. Hidden comments and code samples do not count. Open the attachment and confirm that reviewers can see both outcomes.
+`check-stack` checks the GitHub-rendered PR body for one visible attachment per approved case under its [comparison heading](publication.md#attachments). Embed PNG or animated WebP as an image. Use a playable link or video element for MP4. Match the exact approved URL, including query parameters. Hidden comments and code samples do not count.
 
 Run `"$leader" check-stack "$run"` before selecting work, after recording a publication and at wrap-up. It uses read-only `gh` calls against the explicit host and repository. Compare the original target's live SHA with the tested base, review each parent and tree, and inspect the reported checks and review URLs. An empty check list or pending check is inconclusive. Target movement under an open stack requires the [upstream assessment](../SKILL.md#github-pr-stack). This inspection does not apply patches, grant approval or change GitHub.
 
