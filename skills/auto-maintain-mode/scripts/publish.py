@@ -65,12 +65,18 @@ def branch_tip(ticket, branch):
     return oid(head)
 
 
+def remote_base(ticket):
+    if ticket["base"] == ticket["target"]["branch"] and ticket["upstream"]:
+        return ticket["upstream"]
+    return ticket["parent"]
+
+
 def before_write(ticket):
     repo = ticket["request"]["repo"]
     if ticket["request"]["location"] == "vm":
         require_lock(Path(repo), ticket["target"])
     remotes(repo, ticket["target"])
-    require(branch_tip(ticket, ticket["base"]) == ticket["parent"], "Remote base moved")
+    require(branch_tip(ticket, ticket["base"]) == remote_base(ticket), "Remote base moved")
     if ticket["upstream"] and ticket["target"]["branch"] != ticket["base"]:
         require(branch_tip(ticket, ticket["target"]["branch"]) == ticket["upstream"], "Upstream changed")
     fresh(ticket)
@@ -198,7 +204,7 @@ def github(ticket):
             and pr["state"] == "open"
             and not pr["draft"]
             and pr["base"]["ref"] == ticket["base"]
-            and pr["base"]["sha"] == ticket["parent"]
+            and pr["base"]["sha"] == remote_base(ticket)
             and pr["head"]["ref"] == ticket["branch"]
             and pr["head"]["sha"] == head,
             "PR identity drift",

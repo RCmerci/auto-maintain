@@ -181,21 +181,24 @@ class RunState:
             else:
                 require(not self.active, "Only refresh an unstacked baseline")
             self.tip = self.baseline = event["base"]
+            self.upstream = None
         elif kind == "note":
             validate_note(event)
         elif kind == "triage":
             self.triage(event)
         elif kind == "upstream":
             require(
-                self.active
-                and event["base"] == self.baseline
+                event["base"] == self.baseline
                 and event["tip"] == self.tip
                 and oid(event["upstream"]) != self.baseline,
-                "Review the current active stack against the moved target",
+                "Review the current tip against the moved target",
             )
-            require(event["decision"] in ("continue", "hold"), "Supply an explicit upstream decision")
+            decision = event["decision"]
+            require(decision in ("unrelated", "continue", "hold"), "Supply an explicit upstream decision")
             text_field(event, "evidence")
-            if event["decision"] == "continue":
+            if decision == "unrelated":
+                require(event.get("conflict", False) is False, "A conflict requires reconciliation")
+            if decision == "continue":
                 require(
                     event["conflict"] is False and oid(event["merged_tree"]),
                     "Resolve conflicts before continuing",
@@ -334,6 +337,16 @@ class RunState:
     def allowed(self, item):
         allowed = self.regressions.union(self.review_holds.values())
         return not allowed or (None not in allowed and item in allowed)
+
+    @property
+    def reviewed_upstream(self):
+        review = self.upstream
+        if review and (
+            review["decision"] == "unrelated"
+            or review["decision"] == "continue" and review["tip"] == self.tip
+        ):
+            return review["upstream"]
+        return None
 
     def check_publication_access(self, cycle):
         require(

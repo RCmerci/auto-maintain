@@ -114,7 +114,7 @@ def reconcile(state, live):
         repo_id=state.run["repo_id"],
         lock_owner=state.run["run_id"],
         last_event=next(reversed(state.events), None),
-        upstream=state.baseline,
+        upstream=state.reviewed_upstream or state.baseline,
         dirty=False,
         refs={state.branch(c): state.prs[c]["head"] for c in state.active},
     )

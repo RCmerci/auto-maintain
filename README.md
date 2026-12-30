@@ -89,7 +89,7 @@ The writer chooses focused checks. The leader [allocates verification work](skil
 
 For timing-dependent issues, [confirm the cause](skills/auto-maintain-mode/references/execution.md#timing-diagnosis) using evidence that explains the failure. The leader decides whether a CI result warrants waiting, investigating or continuing independent work. Report failures and incomplete checks at wrap-up.
 
-The [run tools](skills/auto-maintain-mode/references/run-tools.md) validate journal entries and check the PR stack. Before selecting another change, inspect reviews and prioritize regressions introduced by earlier PRs. The leader reports which changes depend on later repairs and whether the stack was tested with current upstream changes.
+The [run tools](skills/auto-maintain-mode/references/run-tools.md) validate journal entries and check the PR stack. Before selecting another change, inspect reviews and prioritize regressions introduced by earlier PRs. Keep the tested baseline when the target advances independently. [Record the impact](skills/auto-maintain-mode/references/run-tools.md#stack-inspection) and revisit it when the work overlaps. At closeout, check the final stack against the latest target and report dependencies, tests and unresolved risks.
 
 On the VM, isolate each task's disposable work from its evidence. Use the [candidate script](skills/auto-maintain-mode/references/candidate-tree.md) for every change. Replay relevant earlier scenarios and check the destination's identity, content and resolved references for data transfers. Confirm private test servers have stopped before reclaiming work.
 

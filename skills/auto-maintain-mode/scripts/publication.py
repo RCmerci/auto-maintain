@@ -10,7 +10,7 @@ from constraints import canonical, digest, oid, require, text_field
 from app_evidence import ComparisonHTML, output_file
 from media import attachment_links, match_body, stage_media, uploaded_links, verify_links
 from operations import fingerprints
-from publish import changed_paths, matching_prs
+from publish import changed_paths, matching_prs, remote_base
 from stack import github_api
 
 FIELDS = {
@@ -77,6 +77,8 @@ def permit(state, cycle, spec, inspect_stack, record):
         )
         proof = state.events[state.verified[cycle]]
         base = published["base"]
+        if base == state.run["branch"]:
+            upstream = state.reviewed_upstream
     else:
         proof = state.gate(cycle)
         base = state.branch(state.active[-1]) if state.active else state.run["branch"]
@@ -209,7 +211,7 @@ def inspect_publication(state, ticket):
         check("title", pr["title"], spec["title"])
     for side, branch, sha in (
         ("head", ticket["branch"], spec["head"]),
-        ("base", ticket["base"], ticket["parent"]),
+        ("base", ticket["base"], remote_base(ticket)),
     ):
         check(side, pr[side]["sha"], sha)
         check(side + "_branch", pr[side]["ref"], branch)

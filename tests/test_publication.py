@@ -56,7 +56,7 @@ if args[0]=="api":
     elif path.endswith("/pulls/4/files"): value=[[dict(filename="source")]]
     elif path.endswith("/pulls/4"): value=read()
     elif path.startswith("repos/owner/repo/git/commits/"):
-        value=dict(author=dict(name="Test"),committer=dict(name="Test"),tree=dict(sha=ref(path.split("/")[-1]+"^{tree}")),parents=[dict(sha=ref("main"))])
+        value=dict(author=dict(name="Test"),committer=dict(name="Test"),tree=dict(sha=ref(path.split("/")[-1]+"^{tree}")),parents=[dict(sha=ref(path.split("/")[-1]+"^"))])
     else: raise SystemExit(path)
 elif args[:2]==["pr","list"]:
     value=[] if not p.exists() else [dict(number=4,state="OPEN",headRefOid=read()["head"]["sha"],baseRefName="main")]
@@ -426,6 +426,45 @@ class Publication(PublicationFixture):
         self.assertEqual(self.cli("leader", "progress", self.run)["prs"], [])
         self.cli("leader", "record-pr", self.run, "01")
         self.assertEqual(self.cli("leader", "progress", self.run)["prs"][0]["number"], 4)
+
+    def test_unrelated_target_advance_keeps_verified_parent_through_publication(self):
+        remote = str(self.root / "remote.git")
+        moved = self.git("-C", remote, "commit-tree", self.index, "-p", self.base, "-m", "Unrelated")
+        self.git("-C", remote, "update-ref", "refs/heads/main", moved)
+        self.permit("commit", message="a", ok=False)
+        review = dict(base=self.base, tip=self.base, upstream=moved, decision="unrelated",
+                      evidence="The upstream commit changes no files.")
+        self.record("conflict", "upstream", **review, conflict=True, ok=False)
+        self.record("assess", "upstream", **review)
+        stack = self.cli("leader", "check-stack", self.run)
+        self.assertEqual(stack["tested_base"], self.base)
+        self.assertTrue(stack["reviewed_upstream"])
+        ticket = self.permit("commit", message="a")
+        self.assertEqual(ticket["upstream"], moved)
+        head = self.perform(ticket)["head"]
+        self.assertEqual(self.git("rev-parse", head + "^"), self.base)
+        self.perform(self.permit("fetch", source=self.source, head=head))
+        self.perform(self.permit("push", head=head))
+        create = self.permit("create", head=head, title="Fix", body=self.body, media=self.media)
+        self.perform(create)
+        self.assertTrue(self.cli("leader", "inspect-publication", self.run, data=create)["matches"])
+        self.cli("leader", "record-pr", self.run, "01")
+        pr = json.loads((self.root / "pr.json").read_text())
+        self.assertEqual(pr["base"]["sha"], moved)
+        edit = self.permit("edit", head=head, number=4, body="Updated\n" + pr["body"],
+                           previous=sha(pr["body"].encode()))
+        self.perform(edit)
+
+    def test_target_change_after_unrelated_assessment_invalidates_commit_permit(self):
+        remote = str(self.root / "remote.git")
+        moved = self.git("-C", remote, "commit-tree", self.index, "-p", self.base, "-m", "Unrelated")
+        self.git("-C", remote, "update-ref", "refs/heads/main", moved)
+        self.record("review", "upstream", base=self.base, tip=self.base, upstream=moved,
+                    decision="unrelated", evidence="No changed files")
+        permit = self.permit("commit", message="a")
+        self.git("-C", remote, "update-ref", "refs/heads/main", self.base)
+        self.perform(permit, ok=False)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
 
     def test_round_trip(self):
         (self.root / "redirect-host").write_text("github-production-user-asset-6210df.s3.amazonaws.com")

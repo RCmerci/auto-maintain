@@ -743,6 +743,14 @@ class Recovery(Sandbox):
         )
         self.assertEqual(set(error["differences"]), {"upstream", "last_event"})
 
+        self.record("review", "upstream", base=self.base, tip=self.base, upstream=BASE,
+                    decision="unrelated", evidence="Only the documentation changed.")
+        live.update(last_event="review", upstream=BASE)
+        self.assertEqual(self.cli("leader", "reconcile", self.run, data=live)["differences"], [])
+        live["upstream"] = self.base
+        error = self.cli("leader", "reconcile", self.run, data=live, ok=False)
+        self.assertEqual(error["differences"], ["upstream"])
+
     def test_worker_lifecycle_and_ownership_have_timed_endpoints(self):
         self.record("job", "task", phase="baseline", vm="vm1", agent="a", pane="p")
         facts = self.cli("leader", "progress", self.run)

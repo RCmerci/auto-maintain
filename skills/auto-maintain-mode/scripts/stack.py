@@ -68,18 +68,10 @@ def inspect_stack(state, resume=None):
     api = github_api(run)
     live = api("/git/ref/heads/" + quote(run["branch"], safe="/"))["object"]["sha"]
     oid(live)
-    assessment = state.upstream
-    reviewed = bool(
-        assessment
-        and assessment["tip"] == state.tip
-        and assessment["base"] == state.baseline
-        and assessment["upstream"] == live
-        and assessment["decision"] == "continue"
-    )
     blocked = state.holds
     affected = state.affected()
     report = {
-        "reviewed_upstream": reviewed,
+        "reviewed_upstream": state.reviewed_upstream == live,
         "upstream": live,
         "prs": [],
         "blocking": blocked,
@@ -180,6 +172,6 @@ def inspect_stack(state, resume=None):
             if pr["errors"] or pr["unseen"]:
                 blocked.append(pr["number"])
             report["prs"].append(pr)
-    if report["upstream_moved"] and not state.active:
-        blocked.append("refresh baseline before starting a new stack")
+    if report["upstream_moved"] and not state.active and not report["reviewed_upstream"]:
+        blocked.append("assess upstream before starting a new stack")
     return report

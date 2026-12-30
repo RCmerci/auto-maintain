@@ -661,6 +661,12 @@ else:
         for endpoint in ("pulls/9/comments", "issues/9/comments", "pulls/9/reviews"):
             fixture["repos/a/b/" + endpoint] = [[]]
         check(True)
+        moved = "f" * 40
+        fixture["repos/a/b/git/ref/heads/main"]["object"]["sha"] = moved
+        fixture["pr8"]["baseRefOid"] = moved
+        self.record("docs", "upstream", base=HEAD, tip=tip, upstream=moved,
+                    decision="unrelated", evidence="Only documentation changed")
+        self.assertTrue(check(True)["reviewed_upstream"])
         fixture["pr9"]["baseRefOid"] = HEAD
         self.assertIn("stack parent moved", check(False)["prs"][-1]["errors"])
 
@@ -1109,6 +1115,26 @@ else:
         self.assign("q")
         self.opportunity("revised", "q", "testing", "search", "normal", "candidate", evidence="revised")
         self.verify_item("q", assigned=True, success=False)
+
+    def test_unrelated_target_is_reviewed_across_new_tips_until_held_or_changed(self):
+        moved = "e" * 40
+        review = dict(base=BASE, tip=BASE, upstream=moved, decision="unrelated", evidence="Docs only")
+        self.record("unrelated", "upstream", **review)
+        fixture, pr, links = self.stack_fixture()
+        fixture["repos/a/b/pulls/7"]["body_html"] = (
+            f'<h3>Comparison</h3><a href="{links["comparison_urls"]["primary"]}">Watch</a>'
+        )
+        target = fixture["repos/a/b/git/ref/heads/main"]["object"]
+
+        def check(sha):
+            target["sha"] = pr["baseRefOid"] = sha
+            (self.root / "fixture").write_text(json.dumps(fixture))
+            return json.loads(self.call("check-stack", self.run))["reviewed_upstream"]
+
+        self.assertTrue(check(moved))
+        self.assertFalse(check("f" * 40))
+        self.record("pause", "upstream", **dict(review, tip=HEAD, decision="hold", evidence="New dependency"))
+        self.assertFalse(check(moved))
 
     def test_upstream_review_applies_only_to_the_reviewed_pair(self):
         self.use_state("long")

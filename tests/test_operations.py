@@ -185,6 +185,33 @@ else:
         self.ops("unlock", **job)
         self.assertFalse(Path(result["lock"]).exists())
 
+    def test_closeout_compares_latest_target_without_moving_the_stack(self):
+        self.git("checkout", "-qb", "stack")
+        (self.repo / "source").write_text("stack")
+        self.git("commit", "-qam", "candidate")
+        tip = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        (self.repo / "notes").write_text("unrelated")
+        self.git("add", "notes")
+        self.git("commit", "-qm", "docs")
+        unrelated = self.git("rev-parse", "HEAD")
+        (self.repo / "source").write_text("upstream")
+        self.git("commit", "-qam", "conflicting change")
+        latest = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "stack")
+
+        clean = self.ops("upstream", base=self.base, upstream=unrelated, tip=tip)
+        self.assertFalse(clean["conflict"])
+        self.assertEqual(self.git("show", clean["merged_tree"] + ":notes"), "unrelated")
+        self.assertEqual(self.git("show", clean["merged_tree"] + ":source"), "stack")
+        conflict = self.ops("upstream", base=self.base, upstream=latest, tip=tip)
+        self.assertTrue(conflict["conflict"])
+        self.assertEqual(conflict["overlap"], ["source"])
+        self.assertIsNone(conflict["merged_tree"])
+        self.assertEqual(self.git("rev-parse", "HEAD"), tip)
+        self.assertEqual(self.git("rev-parse", "main"), latest)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
     def test_declared_gitlink_ids_and_reviewed_diff(self):
         self.git("update-index", "--add", "--cacheinfo", "160000," + self.base + ",component")
         tree = self.git("write-tree")
