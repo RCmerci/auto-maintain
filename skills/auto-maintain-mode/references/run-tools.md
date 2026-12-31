@@ -39,7 +39,7 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `authorization`, `intent`, `receipt` | [Scoped decisions and operation readbacks](publication.md#authority) |
 | `stack` | Explicit stack snapshot |
 | `steer` | [User request](#steering) for consideration during the run |
-| `note` | [Cycle notes and final reflection](#cycle-notes) |
+| `note` | [Operational cycle notes](#cycle-notes) |
 | `discovery_start`, `discovery_end` | [Discovery intervals](#discovery-time) |
 | `task`, `observation`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
 | `evidence`, `finding` | Parent, candidate, index, verified tree, artifacts, replay paths and hashes, affected PRs, diagnosis and remaining risk |
@@ -286,7 +286,7 @@ JSON
 "$leader" run-manifest show "$run"
 ```
 
-Read the saved entry by key under `events`. Record the final reflection before the last stack snapshot so the snapshot stays current. For prior runs, use `run-manifest show` on available local run directories. Match the GitHub host, repository ID and target branch in `context` before reviewing past coverage and notes. Proceed with fresh discovery when no matching history exists.
+Read the saved entry by key under `events`. Record the operational summary before the last stack snapshot so the snapshot stays current. Keep process feedback out of cycle notes. For prior runs, use `run-manifest show` on available local run directories. Match the GitHub host, repository ID and target branch in `context` before reviewing past coverage and notes. Proceed with fresh discovery when no matching history exists.
 
 ## Recovery and closeout
 

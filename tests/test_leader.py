@@ -484,13 +484,13 @@ class LeaderTest(unittest.TestCase):
         for _ in range(2):
             self.record("proof", "note", **note)
         self.record("proof", "note", cycle="02", success=False, **note)
-        self.record("reflection", "note", cycle="02", title="Reflection", lines=["Check startup next"])
+        self.record("summary", "note", cycle="02", title="Summary", lines=["Verified startup"])
         final = json.loads(self.call("finish", self.run))
         self.assertEqual(final["counts"]["notes"], 2)
-        self.assertEqual(final["release"]["last_event"], "reflection")
+        self.assertEqual(final["release"]["last_event"], "summary")
         events = json.loads(self.call("run-manifest", "show", self.run))["events"]
         self.assertEqual(events["proof"], dict(kind="note", cycle="01", **note))
-        self.assertEqual(events["reflection"]["cycle"], "02")
+        self.assertEqual(events["summary"]["cycle"], "02")
 
     def test_invalid_notes_leave_journal_unchanged(self):
         for title, lines in [(" ", ["text"]), ("Result", []), ("Result", [" "]),

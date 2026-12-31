@@ -37,7 +37,7 @@ The agent supplies ratings, dispositions, steering interpretation, consolidation
 | B06 | `leader.py plan` | Eligible queue, supplied ratings and stale revisions |
 | B07 | `opportunity` | Historical coverage, current dispositions and consolidated gaps |
 | B08 | `leader.py progress` | Local snapshot, observation time and outstanding work |
-| B09 | `note`, `run-manifest show` | Local cycle notes and final reflection with stable event keys |
+| B09 | `note`, `run-manifest show` | Local cycle notes and operational summary with stable event keys |
 | B10 | `metrics` | Worker time, overlapping intervals, transcript usage estimates and optional leader usage |
 | B11 | `record-result`, `record-receipt`, `record-pr` | Journal bindings for explicit decisions and reviewed readbacks |
 | B12 | `run-manifest init`, `progress`, `finish` | Private per-run temporary helper directory and inventory |

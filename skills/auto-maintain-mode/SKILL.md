@@ -102,6 +102,10 @@ Agree on early merges as part of publication planning. When asking about publica
 4. Choose the most valuable feasible investigation or change. Consider impact, confidence, risk, neglected areas and total cost. Revalidate stale findings against the confirmed tip.
 5. Start wrap-up as soon as neither useful investigation nor a verifiable change fits, even with CI outstanding. Record blocked or deferred work and missing prerequisites, including any remaining steering requests. Never force a rotation, change or PR for coverage.
 
+## Feedback during the run
+
+Keep brief observations in the leader's context throughout this run. When a retry, delay, correction, or workaround reveals a possible improvement, note what happened, its impact, and what helped. Skip routine work. If context compaction threatens these observations, use a private temporary log under `$run/tmp/` and remove it at closeout, including early stops.
+
 ## Implementation cycle
 
 Give each specialist a [worker brief](references/execution.md#worker-lifecycle) with the [role and reporting protocol](references/worker-protocol.md). Plan [evidence](references/product-evidence.md) and establish a baseline for the affected workflow before editing. For [comparison screenshots or recordings](references/product-evidence.md#capture-on-the-vm), have VM workers use `before-after` for capture, side-by-side layout, titles and styling. The leader defines acceptance criteria and reviews the finished comparison against the originals.
@@ -149,7 +153,8 @@ Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a sc
 
 - Report CI failures and incomplete checks by PR and head from the [final stack snapshot](references/run-tools.md#recovery-and-closeout). Do not extend the deadline for CI.
 - [Check compatibility with the latest target](references/run-tools.md#recovery-and-closeout) even if earlier updates were unrelated. Check the GitHub stack from the original base to the final head. Report linked PRs in merge order, dependencies that must land together, unresolved findings, check status and unpublished work. Separate per-PR CI, the tested stack head, and the upstream comparison. Give exact revisions and distinguish patch applicability from executed tests. Do not open an aggregate PR.
-- Run `$reflect` once before finishing, including early stops. Review the transcript and local journal. Leave skill edits pending approval.
-- Summarize investigations and improvements by mode and area. Include discovery time against budget, meaningful no-change results, coverage gaps, priority tradeoffs and the next questions. Save the summary and final reflection as notes in the last cycle. Include highest-value work, wasted effort and next priorities.
+- Use only the review step of `$reflect` once at closeout, including early stops. Check observations against this run's transcript and journal. Combine duplicates and rank suggestions by observed impact and confidence. Skip separate analysis agents, approval prompts, and skill edits.
+- Include **Auto-maintain improvements** only in the final chat reply when a concrete suggestion remains. Give the problem, observed cost or impact, and proposed change. Label uncertain causes. Never save process feedback in the journal, reports, or analysis history, or carry it into another run.
+- Summarize investigations and improvements by mode and area. Include discovery time against budget, meaningful no-change results, coverage gaps, priority tradeoffs and the next questions. Save only the operational summary as a last-cycle note. Include the highest-value work and next product priorities.
 - Review the saved notes with `leader.py run-manifest show "$run"` before the [final stack snapshot and closeout](references/run-tools.md#recovery-and-closeout). Review `leader.py finish "$run"` and verify the final checkout. Confirm all run-owned workers have exited and their resources are released before unlocking it.
 - Lead with the operations performed, platforms, observed outcomes, evidence links and coverage gaps. Report elapsed time, verified improvements, Git status, deferred work and stop reason. Give the local journal path and disclose incomplete checks, cleanup or unsaved findings.
