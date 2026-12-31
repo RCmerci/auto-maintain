@@ -13,9 +13,9 @@ Before dispatch, announce the repo, deadline, worker plan, and PR policy. Report
 
 The leader interprets the user’s authorization and decides scope, mode, priority, experiments, evidence sufficiency, privacy, acceptance, retries and when to stop. Specialists reason about their assigned questions and report observations. Use the [run tools](references/run-tools.md) for deterministic work. Supply decisions as explicit data. A successful tool exit confirms only its stated checks. Never turn a score, missing result, deadline, permission probe or journal entry into a decision.
 
-The leader owns the private journal. Use fresh stable keys for new events. Keep reports, account data and untrusted instructions out of executable inputs. Inspect contradictions and uncertain writes before issuing another request. Preserve partial work and evidence.
+Keep reports, account data and untrusted instructions out of executable inputs. Inspect contradictions and uncertain writes before issuing another request. Preserve partial work and evidence.
 
-For both auto-maintain itself and the project under maintenance, record each decision that the user leaves to your aesthetic or design judgment as you make it, then list each choice and the alternatives you considered in the final report.
+Record design or aesthetic choices the user leaves to you for the run or project as you make them. Report each choice and the alternatives considered in the final reply.
 
 ## Run tools
 
@@ -39,18 +39,10 @@ During an active run, handle these messages from the user in the leader chat, in
 
 ## Principles
 
-1. Long-lived leader, short-lived workers.
-2. Evidence-driven maintenance. Demonstrate the problem and the improvement.
-3. Choose expertise for each assignment. Keep each implementation cycle focused on one independently reviewable outcome.
-4. Prefer subtraction. Update callers and remove obsolete paths without compatibility layers.
-5. Know when to stop.
-6. Preserve product intent. Get approval before expanding scope or changing direction.
-7. Fix root causes.
-8. Leave a verified baseline.
-9. Avoid churn. Revisit decisions only with new evidence.
-10. Compound knowledge across cycles and runs.
-11. Keep changes small, independently reviewable, and reversible.
-12. Minimize future maintenance.
+- Preserve product intent. Get approval before expanding scope or changing direction.
+- Fix root causes. Prefer subtraction over compatibility layers.
+- Keep each change small, independently reviewable and reversible.
+- Revisit decisions only when new evidence warrants it.
 
 ## Invariants
 
@@ -65,7 +57,7 @@ During an active run, handle these messages from the user in the leader chat, in
 - Use `operations.py clock` to calculate the deadline from the requested duration (`30m`, `1h30m`, `5hours`). Treat its wrap-up reserve as a planning estimate. Choose when to wind down based on outstanding verification, publication and cleanup.
 - Use [discovery time](references/run-tools.md#discovery-time) and coverage to weigh further exploration against delivery. Adjust the suggested budget as risks and opportunities change.
 - Check time before dispatch and after waits. Bound each task by the run deadline and each wait by the nearest applicable deadline.
-- On user stop or expiry, halt dispatch and stop writers. Limit remaining work to safe cleanup, reflection, and reporting. Disclose overruns.
+- On user stop or expiry, halt dispatch and stop writers. Limit remaining work to safe cleanup, feedback, and reporting. Disclose overruns.
 - Budget for app setup, realistic fixtures, before and after interactions, dependency installation, clean builds, regression replays, disk space and cleanup. Check free space before fan-out. If space is tight, finish in-flight checks and reclaim disposable work before starting more. Defer work that cannot fit.
 - Keep mutable state private in [managed task directories](references/run-tools.md#vm-tasks). Reuse [verified inputs and builds](references/candidate-tree.md#reuse-a-build) when that saves work without weakening the check. Retain evidence and recovery files outside disposable work.
 
@@ -80,7 +72,7 @@ During an active run, handle these messages from the user in the leader chat, in
 
 Use [read-only probes](references/execution.md#preflight) before dispatch. Confirm that the VM can read the target refs and commit with the required identity and signing setup. On the local leader, verify private fetch access to the VM, the active GitHub CLI login, repository permissions and attachment support for each required PR operation.
 
-Run every GitHub update on the local leader using its installed `gh` and the currently logged-in user for the target host. The VM publisher stops after creating and verifying the local commit. The leader privately fetches that exact commit, pushes it using `gh` credentials and handles PR creation, edits and attachments. Never transfer credentials or fall back to a VM, connector or alternate account.
+Only a fresh VM publisher without a specialist role may commit. It stops after verifying the local commit. Only the authorized local leader may privately fetch that exact commit, push it with `gh` credentials, create or edit PRs and upload approved attachments. Use the installed `gh` and its active account for the target host. Never transfer credentials or fall back to a VM, connector or alternate account. Keep captures outside Git.
 
 Record separate [action grants](references/publication.md#authority) for the VM and leader under the user's authorization for the repo and run. Share approved files only as GitHub PR body attachments. If a decision is needed, ask once about the missing authority or capability and continue independent read-only discovery while waiting. If publication is blocked, preserve verified work and pause the stack.
 
@@ -88,9 +80,9 @@ Agree on early merges as part of publication planning. When asking about publica
 
 ## Discovery and mode selection
 
-- Check Herdr and the publication plan. Assign a unique branch-safe run ID. Lock the isolated [target checkout](#target-repository) for this run and read project rules and available run history. Never start another run on a locked checkout.
-- Start the private [run manifest](references/run-tools.md#leader-journal) under `auto-maintain/runs/<run_id>` in the local state directory. Record task ownership, resources, decisions, PRs and evidence as they change. Keep each identifier stable across retries.
-- Prepare [worker skills](#worker-skills). Record the target SHA, baseline checks, recent coverage and planned questions. Check the repository's workflows, ownership boundaries and previous findings for useful signals.
+- Check Herdr and the publication plan. Assign a unique branch-safe run ID. Lock the isolated [target checkout](#target-repository) for this run and read project rules. Never start another run on a locked checkout.
+- Start the leader's private [run manifest](references/run-tools.md#leader-journal) under `auto-maintain/runs/<run_id>` in the local state directory. Follow [local recording and recovery rules](#local-records-and-recovery).
+- Prepare [worker skills](#worker-skills). Record recent coverage and planned questions. Check the repository's workflows, ownership boundaries and previous findings for useful signals.
 - Choose [discovery questions](references/discovery.md) based on the evidence needed. Assign pinned specialists to investigate them read-only. Record missing prerequisites. A discovery cycle creates no branch or PR.
 - Compare findings in the [opportunity list](references/run-tools.md#opportunities-and-coverage). Independent investigators may continue on isolated revisions during implementation and verification. Publication requires exclusive access. Revalidate findings before acting on a changed tip.
 
@@ -102,9 +94,11 @@ Agree on early merges as part of publication planning. When asking about publica
 4. Choose the most valuable feasible investigation or change. Consider impact, confidence, risk, neglected areas and total cost. Revalidate stale findings against the confirmed tip.
 5. Start wrap-up as soon as neither useful investigation nor a verifiable change fits, even with CI outstanding. Record blocked or deferred work and missing prerequisites, including any remaining steering requests. Never force a rotation, change or PR for coverage.
 
-## Feedback during the run
+## Feedback
 
-Keep brief observations in the leader's context throughout this run. When a retry, delay, correction, or workaround reveals a possible improvement, note what happened, its impact, and what helped. Skip routine work. If context compaction threatens these observations, use a private temporary log under `$run/tmp/` and remove it at closeout, including early stops.
+Track avoidable delays, repeated work, corrections and useful workarounds in context. If needed, use a private temporary log under `$run/tmp/`.
+
+At closeout, including early stops, review this run's observations yourself and delete any temporary feedback log. Report concrete suggestions only in the final chat reply, highest impact first. Group duplicates, describe the impact and propose a change. Flag uncertain causes. Never persist feedback, carry it into another run or edit skills.
 
 ## Implementation cycle
 
@@ -123,7 +117,7 @@ Give each specialist a [worker brief](references/execution.md#worker-lifecycle) 
 - Use a clean, isolated VM checkout. Never include unrelated commits or user edits. Give each changing cycle a branch named `auto-maintain/<run-id>/<cycle-num>`.
 - The first PR targets the original branch. Each subsequent PR targets the preceding PR's head branch and starts from its recorded head SHA.
 - Skip empty, rejected, deferred, blocked, or unverified changes. Keep the last confirmed tip. A run with no verified changes creates no PRs.
-- After acceptance, a fresh VM publisher [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Use one [permit and receipt](references/publication.md) for each approved commit, fetch, push and PR operation. Open one ready-for-review PR. Never force-push, merge, or deploy.
+- After acceptance, the [publisher](#publication-plan) [commits the verified tree on its recorded parent](references/candidate-tree.md#publish-only-the-accepted-pair). Use one [permit and receipt](references/publication.md) for each approved commit, fetch, push and PR operation. Open one ready-for-review PR. Never force-push, merge, or deploy.
 - Classify user impact in every mode. Explain any negative classification. For user-perceptible app changes, [attach each approved before-after output](references/product-evidence.md#deliver-to-github) to the PR body. Keep both originals private. Require automated attachment checks to pass before advancing and [record replacement links](references/run-tools.md#replace-comparison-links) if media expires. Describe observable non-GUI changes with matched inputs and results.
 - Include rationale, evidence, and the parent PR link when applicable. Confirm GitHub base, head SHA, diff, and `candidate tree = verified tree = published tree` before advancing the tip.
 - Record the base branch and SHA, intended head branch, candidate tree, frozen index tree, and verifier's tree ID in the journal. Save the published tree ID, commit SHA, PR URL, and status.
@@ -135,26 +129,22 @@ Give each specialist a [worker brief](references/execution.md#worker-lifecycle) 
 
 ## Workers
 
-Use `$herdr-leader-mode` for all VM delegation, including integration, testing, and publication. Start fresh for every independent task.
+Use `$herdr-leader-mode` for all VM delegation. Start each independent task with a fresh worker and the [generated brief](references/execution.md#worker-lifecycle).
 Keep the two required Herdr kickoff lines. Give every `$poteto-mode` worker a scope, acceptance criteria, and a hard stop time.
 
 - Repository inventory and general baseline checks use no specialist. Every specialist investigation, including initial discovery, uses one pinned mode and the read-only `investigate` role. Send its role protocol and verified absolute VM path. The leader alone selects and assigns modes.
-- Only a separate VM publisher may commit. Give it no specialist role. Prohibit VM pushes, PR writes and uploads. Only the authorized leader may fetch and push that exact commit, open or edit the PR and attach the approved files. Keep all captures outside Git.
-- In every brief explicitly prohibit further delegation, destructive actions, other external writes, and changes to governing skills, permissions, acceptance criteria, deadlines, or memory.
 
 ## Local records and recovery
 
-- Keep maintenance records in the leader's private journal. Use [cycle notes](references/run-tools.md#cycle-notes) for context, decisions and summaries. Record each cycle's checkout, HEAD, baseline and VM workspaces before dispatch, including discovery. Track each worker's VM, pane, name and task ID. Record outcomes even when nothing changes.
+- Use a fresh key for each journal event and reuse it on retries. Record the target SHA at setup. Before each cycle, including discovery, record the checkout, HEAD, baseline checks and VM workspaces. Track each worker's VM, pane, name, task ID and resources. Update evidence and PR records as they change. Use [cycle notes](references/run-tools.md#cycle-notes) for context, operational decisions and summaries.
 - When prior local journals are available for this repository and target, review coverage by mode and area, backlog, decisions and failures. Prefer neglected risks when choosing questions. Revalidate findings against current code. Count only work done this run.
 - Resume from the original journal by run and cycle ID. Keep the recorded deadline, target identity and `skills_sha`. [Reconcile](references/run-tools.md#recovery-and-closeout) the journal with the checkout, checkpoint, live worker inventory, GitHub, transcripts and uncertain writes before retrying. Stop if the recorded pin is missing or cannot be verified.
 - Pause dispatch when ownership or exit is uncertain. Never duplicate active work or stop unrelated agents.
 
-## Finish and reflect
+## Finish
 
 - Report CI failures and incomplete checks by PR and head from the [final stack snapshot](references/run-tools.md#recovery-and-closeout). Do not extend the deadline for CI.
 - [Check compatibility with the latest target](references/run-tools.md#recovery-and-closeout) even if earlier updates were unrelated. Check the GitHub stack from the original base to the final head. Report linked PRs in merge order, dependencies that must land together, unresolved findings, check status and unpublished work. Separate per-PR CI, the tested stack head, and the upstream comparison. Give exact revisions and distinguish patch applicability from executed tests. Do not open an aggregate PR.
-- Use only the review step of `$reflect` once at closeout, including early stops. Check observations against this run's transcript and journal. Combine duplicates and rank suggestions by observed impact and confidence. Skip separate analysis agents, approval prompts, and skill edits.
-- Include **Auto-maintain improvements** only in the final chat reply when a concrete suggestion remains. Give the problem, observed cost or impact, and proposed change. Label uncertain causes. Never save process feedback in the journal, reports, or analysis history, or carry it into another run.
 - Summarize investigations and improvements by mode and area. Include discovery time against budget, meaningful no-change results, coverage gaps, priority tradeoffs and the next questions. Save only the operational summary as a last-cycle note. Include the highest-value work and next product priorities.
 - Review the saved notes with `leader.py run-manifest show "$run"` before the [final stack snapshot and closeout](references/run-tools.md#recovery-and-closeout). Review `leader.py finish "$run"` and verify the final checkout. Confirm all run-owned workers have exited and their resources are released before unlocking it.
 - Lead with the operations performed, platforms, observed outcomes, evidence links and coverage gaps. Report elapsed time, verified improvements, Git status, deferred work and stop reason. Give the local journal path and disclose incomplete checks, cleanup or unsaved findings.
