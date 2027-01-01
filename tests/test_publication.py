@@ -50,13 +50,13 @@ if args[0]=="api":
     path=next(x for x in args[1:] if x.startswith("repos/") or x=="user")
     if path=="user":
         assert "GH_TOKEN" not in os.environ
-        value=dict(login=os.environ.get("TEST_LOGIN", "publisher"))
+        value=dict(login=os.environ.get("TEST_LOGIN", "publisher"), id=int(os.environ.get("TEST_ID", 1234)))
     elif path=="repos/owner/repo": value=dict(id=78,full_name="owner/repo",permissions=dict(push=True))
     elif path.endswith("/git/ref/heads/main"): value=dict(object=dict(sha=ref("main")))
     elif path.endswith("/pulls/4/files"): value=[[dict(filename="source")]]
     elif path.endswith("/pulls/4"): value=read()
     elif path.startswith("repos/owner/repo/git/commits/"):
-        value=dict(author=dict(name="Test"),committer=dict(name="Test"),tree=dict(sha=ref(path.split("/")[-1]+"^{tree}")),parents=[dict(sha=ref(path.split("/")[-1]+"^"))])
+        value=dict(author=dict(name="publisher", email="1234+publisher@users.noreply.github.com"),committer=dict(name="publisher", email="1234+publisher@users.noreply.github.com"),tree=dict(sha=ref(path.split("/")[-1]+"^{tree}")),parents=[dict(sha=ref(path.split("/")[-1]+"^"))])
     else: raise SystemExit(path)
 elif args[:2]==["pr","list"]:
     value=[] if not p.exists() else [dict(number=4,state="OPEN",headRefOid=read()["head"]["sha"],baseRefName="main")]
@@ -157,6 +157,7 @@ else:
             area="open",
             priority="normal",
             status="candidate",
+            change_kind="bugfix", contract="Open the selected result",
             revision=self.base,
             evidence="original",
         )
@@ -218,7 +219,7 @@ else:
         )
         self.grant = dict(
             actor="publisher",
-            committer="Test",
+            committer="publisher",
             location="vm",
             repo_id=78,
             run_id="demo",
@@ -650,8 +651,8 @@ class Publication(PublicationFixture):
         request = self.permit("commit", message="approved")
         result = self.perform(request)
         self.assertEqual(result["subject"], "approved")
-        self.assertEqual(result["committer"], "Test")
-        self.assertEqual(result["author"], "Test")
+        self.assertEqual(result["committer"], "publisher")
+        self.assertEqual(result["author"], "publisher")
         self.assertEqual(result["tree"], self.tree)
         self.assertEqual(result["parent"], self.base)
 
@@ -712,10 +713,24 @@ class Publication(PublicationFixture):
             ),
         )
 
-    def test_identity_drift_stops_before_staging(self):
+    def test_leader_identity_overrides_both_vm_identities(self):
+        self.env["GH_TOKEN"] = "ignored"
         request = self.permit("commit", message="approved")
-        self.env["GIT_COMMITTER_NAME"] = "Unrelated"
-        self.perform(request, ok=False)
+        self.env.update(GIT_COMMITTER_NAME="Unrelated", GIT_AUTHOR_NAME="VM",
+                        GIT_AUTHOR_EMAIL="vm@example.org", GIT_COMMITTER_EMAIL="other@example.org")
+        self.perform(request)
+        self.assertEqual(self.git("show", "-s", "--format=%an <%ae>%n%cn <%ce>").splitlines(),
+                         ["publisher <1234+publisher@users.noreply.github.com>"] * 2)
+        self.assertEqual(self.git("var", "GIT_AUTHOR_IDENT").split(" <")[0], "VM")
+
+    def test_account_id_change_blocks_fetch(self):
+        head = self.perform(self.permit("commit", message="approved"))["head"]
+        self.env["TEST_ID"] = "1235"
+        self.permit("fetch", source=self.source, head=head, ok=False)
+
+    def test_login_mismatch_stops_before_staging(self):
+        self.env["TEST_LOGIN"] = "other"
+        self.permit("commit", message="approved", ok=False)
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
         self.assertEqual(self.git("write-tree"), self.index)
 

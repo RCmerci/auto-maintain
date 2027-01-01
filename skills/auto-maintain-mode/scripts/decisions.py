@@ -4,6 +4,7 @@ import re
 from pathlib import PurePosixPath
 
 from constraints import label, oid, platform_key, relative, require, ssh_source, text_field
+from verification import build_delta, validate_manifest
 
 
 def checkout_key(task):
@@ -93,18 +94,15 @@ class Evidence:
                 "Use a fresh cycle after dispatch",
             )
         if not previous or previous["version"] != version:
-            timing = event.get("timing_sensitive")
-            require(isinstance(timing, bool), "Classify timing sensitivity on the initial checklist")
+            timing = "diagnosis" in item
+            require(event.get("timing_sensitive", timing) is timing, "Timing flag conflicts with diagnosis")
             if timing:
                 require(
-                    "diagnosis" in item and event.get("confirmed_diagnosis") == version,
+                    event.get("confirmed_diagnosis") == version,
                     "Confirm the current candidate's timing diagnosis before editing",
                 )
             else:
-                require(
-                    "diagnosis" not in item and "confirmed_diagnosis" not in event,
-                    "Cannot discard a timing diagnosis",
-                )
+                require("confirmed_diagnosis" not in event, "No diagnosis to confirm")
             self.plans[cycle] = dict(parent=state.tip, item=event["item"], cases={}, version=version)
         else:
             require(
@@ -193,6 +191,44 @@ class Evidence:
         )
         self.frozen[cycle] = event
 
+    def check_build(self, state, event):
+        cycle = event["cycle"]
+        manifest = event["build_manifest"]
+        validate_manifest(manifest)
+        require(
+            all(manifest[k] == event[k] for k in ("tree", "parent", "build")),
+            "Build manifest does not match the observed candidate",
+        )
+        if "reused_from" not in event:
+            return
+        previous = text_field(event, "reused_from")
+        result = state.events[previous]
+        require(
+            result["kind"] == "result" and result["verdict"] == "pass" and "reused_from" not in result,
+            "Reference an original passing build observation",
+        )
+        old = result["cycle"]
+        producer = state.events[result["task"]]["agent"].strip()
+        require(
+            old != cycle and self.plans[old]["item"] == self.plans[cycle]["item"]
+            and self.results[old, result["case"]] == previous
+            and result["evidence"] != event["evidence"]
+            and producer != state.events[event["task"]]["agent"].strip()
+            and not any(
+                task["agent"].strip() == producer for task in state.events.values()
+                if task["kind"] == "task" and task["cycle"] == old and task["phase"] == "implement"
+            ),
+            "Use a current build observation and a fresh verifier with new evidence",
+        )
+        text_field(event, "impact")
+        changes = build_delta(result["build_manifest"], manifest)
+        checks = event["recheck"]
+        require(
+            isinstance(checks, dict) and sorted(checks) == changes
+            and all(case in self.plans[cycle]["cases"] for case in checks.values()),
+            "Assign every changed input to a case on the new checklist",
+        )
+
     def observe(self, state, key, event):
         cycle = event["cycle"]
         if event["kind"] == "result":
@@ -210,6 +246,8 @@ class Evidence:
                 self.frozen[cycle]["tree"] == oid(event["tree"]),
                 "Changes to a tested tree require a new cycle",
             )
+            if "build_manifest" in event or "reused_from" in event:
+                self.check_build(state, event)
             build = text_field(event, "build")
             require(
                 plan.setdefault("builds", {}).setdefault(event["case"], build) == build,
@@ -311,6 +349,8 @@ class Evidence:
                 and state.events[ref]["tree"] == proof["verified"],
                 f"Missing passing independent tree observation for {case}",
             )
+            if "reused_from" in state.events[ref]:
+                self.check_build(state, state.events[ref])
 
 
 def authorization(run, grants, key, event):

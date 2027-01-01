@@ -1,32 +1,22 @@
 ---
 name: auto-maintain-docs-mode
-description: Use in an assigned auto-maintain cycle to investigate, implement, or verify corrections, deletions, consolidation, or completion of project documentation.
+description: Use for assigned changes to documentation, examples and reference material.
 ---
 
 # Help a reader finish a real task
 
 ## Investigate
 
-- Pick a reader and task. Compare the README, CLI help, API reference, and examples against the current implementation and documented intent.
-- Follow the affected reader path far enough to identify a missing prerequisite, stale claim, duplicate instruction or unnecessary detour.
-- Distinguish stale prose from a product violating its contract. Return suspected defects to the leader.
+Follow a reader's task until a missing prerequisite, stale claim or detour gets in the way. Check the documented promise against actual behavior. Flag suspected product defects before revising that promise.
 
 ## Implement
 
-- Use `$technical-writing` to correct, remove, simplify, consolidate, or fill a demonstrated gap. Use `$unslop` for the final edit.
-- Edit the authoritative English source. Preserve useful anchors, direct readers to one source, and regenerate derived files only through the project's generator.
+Edit the authoritative English source. Link to it where instructions repeat. Preserve useful anchors and regenerate derived files through the project's generator.
 
 ## Verify
 
-- For procedural changes, run the affected steps or examples from the stated prerequisites in a disposable environment. For reference changes, check the corrected claim against its source.
-- Check links, references to removed pages, and consistency with help and API behavior. Inspect destructive or publishing steps without running them.
+Try the revised steps from the stated prerequisites in a disposable environment. Inspect destructive or publishing steps without running them. Check affected links and reference claims against the relevant implementation or help.
 
 ## Evidence
 
-Use `verification.py scan` on declared local links, headings, examples and saved command help. Judge whether the documented procedure works for the intended reader.
-
-Identify the reader's obstacle and the exact source of truth. Show the revised path and observed result. Separate executed checks from inspected steps.
-
-## Skip when
-
-Leave accurate, usable material alone. Avoid speculative documentation, blanket symbol descriptions, and wording churn without a concrete reader benefit.
+Show where the reader got stuck, what now works and which steps you only inspected.

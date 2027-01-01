@@ -9,8 +9,8 @@ from pathlib import Path
 from constraints import canonical, digest, oid, require, text_field
 from app_evidence import ComparisonHTML, output_file
 from media import attachment_links, match_body, stage_media, uploaded_links, verify_links
-from operations import fingerprints
-from publish import changed_paths, matching_prs, remote_base
+from operations import fingerprints, leader_identity, require_leaf
+from publish import changed_paths, matching_prs, pr_differences, pr_paths
 from stack import github_api
 
 FIELDS = {
@@ -62,6 +62,10 @@ def permit(state, cycle, spec, inspect_stack, record):
             "Use the approved private VM source",
         )
     previous_steps = state.publication.get(cycle, {})
+    require(cycle not in state.retired, "Use the current repair cycle for edits")
+    repair = state.repairs.get(cycle)
+    if repair:
+        require(action != "create", "Push the verified repair to the existing PR")
     if action == "edit" and cycle not in state.prs:
         require(
             "create" in previous_steps and previous_steps["create"]["number"] == spec["number"],
@@ -82,6 +86,9 @@ def permit(state, cycle, spec, inspect_stack, record):
     else:
         proof = state.gate(cycle)
         base = state.branch(state.active[-1]) if state.active else state.run["branch"]
+        if repair:
+            base = state.prs[repair["previous"]]["base"]
+            require_leaf(github_api(state.run), repair["branch"])
         stack = inspect_stack(state)
         require(
             not stack["upstream_moved"] or stack["reviewed_upstream"],
@@ -107,6 +114,11 @@ def permit(state, cycle, spec, inspect_stack, record):
             require(
                 previous_steps.get("fetch", {}).get("head") == spec["head"], "Verify the private fetch first"
             )
+    identity = leader_identity(state.run["host"])
+    expected = grant["committer"] if action == "commit" else spec["actor"]
+    require(identity["login"] == expected, "Leader GitHub login differs from the approved account")
+    if action != "commit":
+        require(previous_steps["commit"]["identity"] == identity, "Leader GitHub account changed")
     frozen = state.evidence.frozen[cycle]
     media = spec.get("media", {})
     comparisons = proof.get("comparisons", {})
@@ -151,11 +163,13 @@ def permit(state, cycle, spec, inspect_stack, record):
         index=frozen["index"],
         excluded_digests=excluded + [m["sha256"] for m in media.values()],
         retained=retained,
-        committer=grant.get("committer"),
+        identity=identity,
         redirect_hosts=grant.get("redirect_hosts", []),
         tools=fingerprints(),
         expires=min(deadline, now + timedelta(minutes=2)).isoformat(),
     )
+    if repair:
+        handoff["repair"] = repair
     key = digest(canonical(handoff))
     record(
         ref,
@@ -165,10 +179,12 @@ def permit(state, cycle, spec, inspect_stack, record):
             action=action,
             authorization=spec["authorization"],
             fingerprint=key,
+            identity=identity,
             expires=handoff["expires"],
             verification=state.verified[cycle],
             base=base,
             **{k: spec[k] for k in ("head", "number") if k in spec},
+            **({"number": repair["number"]} if repair and action == "push" else {}),
         ),
     )
     return dict(handoff, fingerprint=key)
@@ -180,9 +196,10 @@ def inspect_publication(state, ticket):
     fingerprint = ticket.pop("fingerprint")
     intent = state.events[ticket["intent"]]
     spec = ticket["request"]
+    repair_push = "repair" in ticket and spec["action"] == "push"
     require(
         intent["kind"] == "intent"
-        and spec["action"] in ("create", "edit")
+        and (spec["action"] in ("create", "edit") or repair_push)
         and intent["fingerprint"] == fingerprint == digest(canonical(ticket)),
         "Unbound PR handoff",
     )
@@ -195,34 +212,30 @@ def inspect_publication(state, ticket):
     pr = api(path, "-H", "Accept: application/vnd.github.full+json")
     commit = api("/git/commits/" + spec["head"])
     saved = state.publication[ticket["cycle"]]["commit"]
-    total, files = changed_paths(api(path + "/files", "--paginate", "--slurp"))
-    differences = {}
+    total, files = changed_paths(api, number)
+    expected_number = ticket["repair"]["number"] if repair_push else spec.get("number", number)
+    differences = pr_differences(ticket, pr, expected_number, spec["head"])
 
     def check(field, actual, expected):
         if actual != expected:
             differences[field] = dict(actual=actual, expected=expected)
 
-    check("number", pr["number"], spec.get("number", number))
     check("url", pr["html_url"], f"https://{state.run['host']}/{state.run['repo']}/pull/{number}")
-    check("state", pr["state"], "open")
-    check("draft", pr["draft"], False)
-    check("actor", pr["user"]["login"], spec["actor"])
     if spec["action"] == "create":
         check("title", pr["title"], spec["title"])
-    for side, branch, sha in (
-        ("head", ticket["branch"], spec["head"]),
-        ("base", ticket["base"], remote_base(ticket)),
-    ):
-        check(side, pr[side]["sha"], sha)
-        check(side + "_branch", pr[side]["ref"], branch)
-        check(side + "_repo", pr[side]["repo"]["id"], state.run["repo_id"])
     check("parents", [p["sha"] for p in commit["parents"]], [ticket["parent"]])
     check("tree", commit["tree"]["sha"], ticket["tree"])
     for field in ("author", "committer"):
         check(field, commit[field]["name"], saved[field])
+        check(field + "_email", commit[field]["email"], saved["identity"]["email"])
     check("count", total, pr["changed_files"])
-    check("paths", files, sorted(ticket["paths"]))
+    check("paths", files, pr_paths(ticket))
     body = pr["body"]
+    if repair_push:
+        return dict(
+            matches=not differences, number=number, url=pr["html_url"], differences=differences,
+            body_digest=digest(body.encode()),
+        )
     badge = re.search(r"<!-- devin-review-badge-begin -->.*?<!-- devin-review-badge-end -->\s*\Z", body, re.S)
     links = {}
     players = []

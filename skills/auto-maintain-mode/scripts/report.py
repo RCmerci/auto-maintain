@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from constraints import digest, instant, require, within
-from operations import window
 
 
 def saved_stack(state):
@@ -53,9 +52,6 @@ def incomplete(state):
 
 def progress(state):
     now = datetime.now(timezone.utc)
-    clock = window(state.run["started_at"], state.run["deadline"])
-    clock["remaining_seconds"] = max(0, (instant(clock["deadline"]) - now).total_seconds())
-    clock["elapsed_seconds"] = max(0, (now - instant(clock["started_at"])).total_seconds())
 
     def seconds(a, b):
         return (instant(state.timing[b]) - instant(state.timing[a])).total_seconds()
@@ -72,7 +68,7 @@ def progress(state):
     counts = dict(
         events=len(state.events),
         tasks=len(tasks),
-        prs=len(state.prs),
+        prs=len(state.stack_prs),
         notes=sum(e["kind"] == "note" for e in state.events.values()),
         current=Counter(i["status"] for i in state.items.values()),
     )
@@ -88,13 +84,12 @@ def progress(state):
         )
     return dict(
         plan,
-        clock=clock,
         timestamps=state.timing,
         phase_seconds=durations,
         task_seconds=tasks,
         tasks=state.tasks,
         publication=state.publication,
-        prs=list(state.prs.values()),
+        prs=list(state.stack_prs.values()),
         pending_writes=state.pending_writes,
         incomplete=incomplete(state),
         stack=saved_stack(state),

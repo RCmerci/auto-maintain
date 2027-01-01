@@ -6,8 +6,9 @@ Set `tools` to the trusted leader scripts directory, `leader` to its `leader.py`
 
 | Command | Agent supplies | Observation |
 | --- | --- | --- |
-| `operations.py clock` | `duration` and optional absolute `started_at` | UTC start, deadline and suggested wrap-up time |
+| `operations.py clock` | `duration` and optional absolute `started_at` | UTC start and deadline |
 | `operations.py target` | An explicit `url` or checkout `repo`, optional `branch` | Host, canonical repository, numeric ID, target branch, full base and reported push permission |
+| `operations.py leader-identity` | Target `host` on the leader | Active GitHub login, numeric ID and commit email for both roles |
 | `operations.py probe` | `repo`, `commands`, readable `paths`, optional `min_bytes` and target `context` | Command paths, versions, digests, space, identity, signing, fetch access, permissions, rules and separate attachment flags |
 | `operations.py deploy` or `remote-check` | Authorized SSH destination `vm` and canonical new or existing `directory` | Compared helper files and executable modes |
 | `operations.py install` or `inspect-tools` | Private local `directory` and, for inspection, the recorded `files` map as `expected` | Local installation or comparison |
@@ -63,12 +64,23 @@ Create a [private task](run-tools.md#vm-tasks) first. Select the specialist for 
   "helper":"/leader/herdr-leader-mode/scripts/worker.py",
   "helper_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "deadline":"2027-01-01T13:25:00Z","paths":[],"leases":["vm1-fixture-search"],
+  "recipes":{"trace":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
   "goal":"Trace cancellation while a request completes.",
-  "scope":"Read only. Use the assigned private fixture and tools under /vm/run/tools.",
+  "scope":"Read only. Run am-run trace on the private fixture and inspect its recording in evidence.",
   "app":"Use the approved desktop test profile. Record the visible state after cancellation.",
   "capture":"recordings","acceptance":"Report the trace, build, actual effects, limitations and private paths."
 }
 ```
+
+For each entry in `recipes`, install a leader-reviewed executable at `<vm_run_dir>/recipes/NAME` and replace the sample value with its lowercase SHA-256. Keep that directory private. The [pi guard](worker-protocol.md#enforce-tool-permissions) accepts only exact calls such as `am-run trace`. The dispatcher verifies the file and runs it without arguments in the task's `work/` with `TASK`, `REPO`, `VM_TOOL`, a private home, CLI root and temporary directory. Example executable for a read-only source inventory:
+
+```sh
+#!/bin/sh
+set -eu
+git -C "$REPO" ls-files -- src
+```
+
+Omit recipes for plain file inspection. Assign separate recipes for builds, probes, replay or captures. Reserve `freeze` and `commit` for the built-in operations.
 
 ```sh
 "$leader" worker "$run" brief < assignment.json
@@ -79,7 +91,7 @@ Create a [private task](run-tools.md#vm-tasks) first. Select the specialist for 
 ```
 
 - `baseline` and `publish` have no specialist. `investigate` needs an eligible item at the current revision. `implement` and `verify` need the matching checklist. Only implementers receive nonempty relative product `paths`. Express shared resources as exclusive `leases` with stable IDs. Give each verifier an independent identity. Captures are `none`, `screenshots` or `recordings` on an assigned app operation.
-- Start records intent before creating a pane, checks capacity through the named Herdr helper, verifies shell and agent identity and sends the brief once. The task key identifies the journal entry. Investigations record discovery intervals. A failed launch or lost acknowledgement requires inspection of the bound pane, worker inventory, prompt and journal before continuing.
+- Start records intent before creating a pane, checks capacity through the named Herdr helper, verifies shell, agent identity and the pi guard status, then sends the brief once. The task key identifies the journal entry. Investigations record discovery intervals. A failed launch or lost acknowledgement requires inspection of the bound pane, worker inventory, prompt and journal before continuing.
 - `observe` reads one inventory per active VM and the last 600 transcript characters per running task. Confirm the Herdr machine and SSH deployment refer to the same VM before using `--deploy`. This optional check verifies the remote tools and reports free bytes, recent evidence names and unconfirmed case markers. `--changes-only` compares status and transcript with the last archived observation. Use one `observe --deploy` call for workers on the same verified VM when you need both status and evidence names. Explicit VM facts remain visible. Live reads never advance the journal.
 - Review the report, paths, private services and last consumers. Then archive final status once using the assignment or a JSON object with just the task key. Read the saved transcript. Skip extra status refreshes before close. Each successful `worker status` read records a separate observation. Identical transcripts share one archive file. Declare dependencies in `uses` at dispatch.
 - Run `"$leader" close-task "$run" 01-reader` to stop a reviewed idle worker and confirm shell return and pane closure. The command reads the live transcript again. If the only apparent change is a missing visible scrollbar, a scrollbar thumb redraw in scrollback, or both together, it checks the visible Herdr viewport and footer. It accepts a scrollback redraw only when every scrollback row has the footer width and ends in a scrollbar cell, both tracks contain thin and thick bars, only `│` and `┃` swapped in the final column, and all content matches. It accepts a missing visible scrollbar only when the entire scrollbar and its padding disappeared. When both archived viewports are identical plain rows and the scrollback redraw is verified, it also accepts a visible viewport that reappears decorated only when the footer matches, every body row has footer width, the final column is a complete `│` then `┃` bar, and the padded rows match the plain rows. Otherwise the visible viewport must match the old or new rows exactly. It keeps both raw archives.

@@ -1,34 +1,24 @@
 ---
 name: auto-maintain-testing-mode
-description: Use in an assigned auto-maintain cycle to investigate, implement, or verify behavioral test coverage, test reliability, and suite simplification.
+description: Use for assigned work on behavioral coverage, flaky tests and suite simplification.
 ---
 
 # Make a test detect the right failure
 
 ## Investigate
 
-- Map critical user behavior to assertions using `$principle-test-behavior-not-implementation`. Identify gaps, ineffective assertions, duplicate coverage, and implementation coupling.
-- Before injecting a fault for a suspected coverage gap, trace the input from its producer through conversions and guards to the public behavior. Identify the exact value or event that reaches the decision. A public contract requiring that case also suffices, even without a current caller.
-- If only a hand-built internal state reaches the branch, lower its priority and report the missing link. When a producer translates an error, test the form the consumer receives.
-- Inspect fixture and mock complexity, setup cost, order dependence, and flakes. Record the seed, order, clock, or shared resource that triggers a failure.
+Connect a user-visible guarantee to its assertions. Before proposing a fault, trace what reaches the decision through conversions and guards. A producer may translate an error before the consumer sees it. Cite the contract if no current caller exercises a required case. Flag states reachable only in a contrived fixture.
+
+For flakes, look for a triggering seed, order, clock or shared resource.
 
 ## Implement
 
-- Use only the test-writing and failure-confirmation steps of `$tdd` for a requested regression or cheap reproduction. Leave production behavior untouched.
-- Assert public outcomes. Use `$principle-laziness-protocol` to trim setup, mocks, and duplicate or brittle checks only after preserving each distinct guarantee.
-- Isolate shared state and wait on observable events. Never hide a failure with sleeps, retries, weaker assertions, or skipped tests.
+Assert public outcomes. Preserve distinct guarantees when trimming fixtures, mocks or duplicate checks. Isolate shared state and wait for observable events. Never mask failures with sleeps, retries, weaker assertions or skipped tests. Leave production behavior untouched and report defects separately.
 
 ## Verify
 
-- Apply `$principle-prove-it-works`. Choose a check that distinguishes the target failure from correct behavior. Examples include a known bad fixture, a recorded failure order or an authorized disposable mutation.
-- Run neighboring cases. For flakes, repeat the triggering order and a control order. For deletion, show the surviving check still catches the fault. Measure setup cost if claiming savings.
+Show the check distinguishes correct behavior from the target failure. Consider a known bad fixture, recorded failure order or authorized disposable mutation. For flakes, compare the triggering order with a control. For deletion, demonstrate the surviving check catches the fault.
 
 ## Evidence
 
-For a mutation, use `verification.py control` to match the approved mutation digest and exact failing test IDs. Inspect each failure to establish that it exercises the intended contract.
-
-Return the protected behavior, production trace or contract, failure and success observations, reproducible inputs, and surviving coverage. Report any real product defect separately with the original expectation intact.
-
-## Skip when
-
-Skip coverage quotas and duplicate tests with no distinct signal. If the failing behavior is a product defect, hand it back to the leader. Do not accept it as expected behavior.
+Identify the protected behavior, production trace or contract, reproducible input and passing and failing observations. For mutations, confirm the approved digest and exact failing tests.

@@ -10,7 +10,7 @@ The agent selects the target, hosts, time budget, required capabilities and auth
 
 | ID | Command or event | Fact or constraint |
 | --- | --- | --- |
-| A01 | `operations.py clock` | Run deadline and suggested wrap-up reserve |
+| A01 | `operations.py clock` | Run start and deadline |
 | A02 | `operations.py target` | Canonical host, name, repository ID, branch and full SHA |
 | A03 | `operations.py inspect` | Single matching fetch and push destination for origin |
 | A04 | `operations.py probe` | Tools, versions, paths and available bytes |
@@ -22,10 +22,11 @@ The agent selects the target, hosts, time budget, required capabilities and auth
 | A10 | `prepare-worker-skills.sh` | Specialist revision, tracked contents and unexpected files |
 | A11 | `run-manifest init`, `probe`, `remote-check` | Leader, VM and executable fingerprints |
 | A12 | `operations.py deploy` | Private transfer, destination, modes and digest readback |
+| A13 | `operations.py leader-identity` | Login, account ID and email for Git author and committer |
 
 ## B. Journal, timing and cycle records
 
-The agent supplies ratings, dispositions, steering interpretation, consolidation links and all prose. See [the journal](../skills/auto-maintain-mode/references/run-tools.md#leader-journal).
+The leader interprets user requests and decides which items to pursue, combine or defer. See [the journal](../skills/auto-maintain-mode/references/run-tools.md#leader-journal).
 
 | ID | Command or event | Fact or constraint |
 | --- | --- | --- |
@@ -34,13 +35,14 @@ The agent supplies ratings, dispositions, steering interpretation, consolidation
 | B03 | `leader.py plan` | Overlapping discovery intervals counted once |
 | B04 | `worker start`, `progress` | Run deadline validation and overdue tasks |
 | B05 | `steer`, `phase` | Explicit selection or deferral of a pending request |
-| B06 | `leader.py plan` | Eligible queue, supplied ratings and stale revisions |
+| B06 | `leader.py plan` | Eligible work, time remaining and stale revisions |
 | B07 | `opportunity` | Historical coverage, current dispositions and consolidated gaps |
 | B08 | `leader.py progress` | Local snapshot, observation time and outstanding work |
 | B09 | `note`, `run-manifest show` | Local cycle notes and operational summary with stable event keys |
 | B10 | `metrics` | Worker time, overlapping intervals, transcript usage estimates and optional leader usage |
 | B11 | `record-result`, `record-receipt`, `record-pr` | Journal bindings for explicit decisions and reviewed readbacks |
 | B12 | `run-manifest init`, `progress`, `finish` | Private per-run temporary helper directory and inventory |
+| B13 | `opportunity`, `candidate_rejected`, `plan` | Change scope and advisory signals for recurring problems |
 
 ## C. Worker lifecycle and resources
 
@@ -61,6 +63,7 @@ The leader chooses roles, write scope, tasks, machines, consumers and leases. Se
 | C11 | `vm.py cache-key` | Source, lock, toolchain, platform and configuration key |
 | C12 | `vm.py run-isolated` | Private CLI state and confirmed empty server inventory |
 | C13 | `observe` | Live worker status, transcript changes and optional VM resource facts |
+| C14 | `worker start`, `vm.py worker-command` | Pi guard handshake, scoped writes and approved recipe hashes |
 
 ## D. Git checkpoints and frozen candidates
 
@@ -78,6 +81,7 @@ The agent reviews the entire change, declares expected paths and decides whether
 | D08 | `run-manifest record --prose-repo` | Git object metadata and declared regular prose paths |
 | D09 | `publish.py` commit | Frozen index and tree checked again before staging |
 | D10 | `verify-candidate.sh confirm` | Sole parent, committed tree and clean checkout |
+| D11 | `verification.py build-inputs`, `result` | Build fingerprints, changed inputs and fresh checks on each freeze |
 
 ## E. Fixed validation and evidence collection
 
@@ -136,6 +140,7 @@ The agent approves each action, destination, text and capture. See [publication]
 | G11 | `edit` | One approved description, prior body digest and preserved links |
 | G12 | `create`, `edit` | Paginated file count, paths, sole parent and tree |
 | G13 | `inspect-publication` | Read-only comparison against the original create or edit permit |
+| G14 | `repair`, `push`, `record-pr` | Reviewed stack tip, no open dependent PR, fast-forward and readback |
 
 ## H. Stack checks, recovery and closeout
 

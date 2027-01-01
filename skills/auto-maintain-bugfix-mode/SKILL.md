@@ -1,44 +1,26 @@
 ---
 name: auto-maintain-bugfix-mode
-description: Use in an assigned auto-maintain cycle to investigate, implement, or verify repairs to reproducible product defects.
+description: Use for assigned repairs to reproducible product defects.
 ---
 
 # Restore a promised behavior
 
-## User-perceptible fixes
-
-Treat a bug as user-perceptible if a person using the product can observe its effect, even when the cause is in storage, sync or other internal code. Examples include missing content after reopening, an incorrect date, a crash, a stalled action or unexpected navigation. State the user action and symptom. If there is no observable user effect, explain why and provide the relevant contract evidence.
-
-For a user-perceptible app fix, identify the trigger and observable outcome. Use `before-after` for the visual evidence assigned in the worker brief. For a non-GUI fix, compare the same input and its observed results on both revisions.
-
 ## Investigate
 
-- Inspect existing failing tests, recent regressions, boundary inputs, and error paths in scope. Establish expected behavior from the contract or a known good revision.
-- For serialization, encoding, protocol or storage boundaries, prefer a differential replay against an independent reference implementation. Record its version and settings. Feed both readers the same bytes or both writers the same logical input. Compare the complete contract-defined result, including order and values where significant. A successful return can hide corruption.
-- Use the diagnosis steps of `bug-fix.md` and `$principle-fix-root-causes`. Minimize the trigger, reproduce the failure on the parent revision, and find the first incorrect decision.
-- Establish the baseline on the confirmed parent using the affected interface. For an app, use authorized test data. If login is needed, check `secrets` for a dedicated test account. Finish sign-in outside the capture. Use a safe dataset for shared media.
-- Use a nearby passing case when it helps distinguish the cause. Use `$blast-radius` to test whether other paths share the cause. When the evidence suggests another protocol assumption, vary one factor at a time, such as string width at fixed item count or item count with ASCII alone. Return independent defects to the leader for separate cycles.
+Establish the expected result from the contract or a known good revision. Reproduce the symptom through the affected interface on the parent. Record what a user observes, including delayed effects such as lost content after reopening. If intent or reproduction remains unclear, report the missing conditions.
+
+Reduce the trigger until you can explain the first wrong decision. A nearby passing case can distinguish causes. For a protocol defect, an independent reader can reveal corruption even when both readers return success. Compare the same bytes, settings and contract-defined values, including order where significant.
+
+Use authorized test data. Keep sign-in and private content outside captures.
 
 ## Implement
 
-- Preserve the original reproduction, expected result and Before evidence. If a required baseline is missing, return to the leader before editing. Use `$tdd` for an explicit regression test or a cheap local test. When adding a regression test, confirm its assertion fails on the parent for the target reason.
-- Fix the proven cause within scope. Keep the original reproduction runnable when a new test would require disproportionate setup.
-- Use `$principle-attack-the-premise` if repeated attempts depend on the same failed assumption.
+Preserve the reproduction and any required Before evidence. Ask the leader for a missing baseline before editing. Repair the confirmed cause. When adding a regression check, show that it fails on the parent for the intended reason. Revisit assumptions shared by failed attempts.
 
 ## Verify
 
-- Independently run the affected workflow on the frozen candidate under comparable conditions. Report revision changes that invalidate the baseline.
-- Replay the minimal input and relevant controls or shared paths on the frozen candidate. Compare the full result with the expected behavior established on the parent.
-- Check what each command's exit status means. A script that succeeds when it reproduces the bug cannot certify a fix. Require positive evidence of the expected behavior. Report remaining failures or inconclusive runs without editing.
+Independently replay the affected workflow on the frozen candidate under comparable conditions. Check the observable result and any persisted state. A command can exit successfully when it reproduces the bug. Check relevant controls and shared paths. Flag any change that invalidates the baseline.
 
 ## Evidence
 
-Use the assigned `verification.py compare` fields on matched inputs and `files` to index the captures. Explain how the observations distinguish this defect.
-
-Return your assigned evidence, the action and the observed result. Include revision IDs, steps, commands, exit criteria and limitations. For headless behavior, add the exact input, expected result and its source, actual response or stored state, and the assertion used.
-
-Give the leader private paths and digests only. Keep media out of Git. The leader reviews privacy, approves the files for PR description attachments and inspects the rendered result. Report missing, unsafe or mismatched evidence before publication.
-
-## Skip when
-
-Do not patch an unconfirmed cause. If the failure cannot be reproduced, return the attempted inputs, observations, and missing conditions. Escalate unclear product intent.
+Show the trigger, expectation and source, actual results on matched inputs and how the check distinguishes them. Give the leader private paths and digests for assigned captures. Keep media outside Git.

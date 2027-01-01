@@ -22,6 +22,7 @@ from constraints import (
     label,
     oid,
     read_input,
+    relative,
     require,
     text_field,
     within,
@@ -93,6 +94,94 @@ def files(spec):
         require(type(identity["attempt"]) is int and identity["attempt"] > 0, "Invalid artifact attempt")
         records = dict(identity=identity, files=records)
     return records, "expected" not in spec or canonical(records) == canonical(spec["expected"])
+
+
+def validate_manifest(manifest):
+    oid(manifest["parent"])
+    oid(manifest["tree"])
+    inputs = manifest["inputs"]
+    for name in ("platform", "target", "command"):
+        text_field(inputs, name)
+    hashes = [manifest["build"], manifest["source"]]
+    hashes.extend(inputs[k] for k in ("dependencies", "toolchain", "configuration", "environment"))
+    tests, files = manifest["tests"], manifest["non_build"]
+    require(
+        isinstance(tests, dict) and tests and isinstance(files, dict) and not tests.keys() & files.keys(),
+        "Supply distinct test inputs and reviewed non-build paths",
+    )
+    for name, fingerprint in tests.items():
+        label(name)
+        hashes.append(fingerprint)
+    require(all(re.fullmatch("[0-9a-f]{64}", value) for value in hashes), "Missing SHA-256 fingerprint")
+    for name, entry in files.items():
+        relative(name)
+        require(
+            entry["kind"] in ("docs", "test") and entry["mode"] in ("100644", "100755"),
+            "Exclude only reviewed documentation or test files",
+        )
+        oid(entry["blob"])
+
+
+def build_delta(previous, current):
+    validate_manifest(previous)
+    validate_manifest(current)
+    for key in ("parent", "source", "inputs", "build"):
+        require(previous[key] == current[key], "Rebuild after a change to " + key)
+    before, after = previous["non_build"], current["non_build"]
+    require(
+        before.keys() == after.keys()
+        and all((before[k]["kind"], before[k]["mode"]) == (after[k]["kind"], after[k]["mode"]) for k in before),
+        "The reviewed exclusion list or file modes changed",
+    )
+    changed = {k for k in after if before[k]["blob"] != after[k]["blob"]}
+    require(bool(changed) == (previous["tree"] != current["tree"]), "Unexplained tree change")
+    old, new = previous["tests"], current["tests"]
+    require(old.keys() == new.keys(), "Keep the same named test inputs")
+    return sorted(changed | {k for k in new if old[k] != new[k]})
+
+
+def build_inputs(spec):
+    """Inspect a frozen checkout and the exact artifact used for this replay."""
+    root = Path(spec["root"])
+    require(root.is_dir() and root.resolve() == root, "Use a canonical checkout root")
+    parent, tree = oid(spec["parent"]), oid(spec["tree"])
+    check = Path(__file__).resolve().with_name("verify-candidate.sh")
+    subprocess.run([check, "check", parent, tree], check=True, cwd=root, timeout=120)
+    entries = subprocess.check_output(
+        ["git", "ls-tree", "-rz", "--full-tree", tree, "--"], cwd=root, timeout=60
+    )
+    excluded = spec["non_build"]
+    require(isinstance(excluded, dict), "List reviewed paths by name")
+    source, files = [], {}
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        header, raw = entry.split(b"\t", 1)
+        name = raw.decode()
+        if name in excluded:
+            mode, _, blob = header.decode().split()
+            files[name] = dict(kind=excluded[name], mode=mode, blob=blob)
+        else:
+            source.append(entry)
+    require(source and files.keys() == excluded.keys(), "Review exact tracked files and retain build inputs")
+
+    def fingerprint(name):
+        path = Path(name)
+        require(path.is_file() and path.resolve() == path, "Supply canonical input and artifact files")
+        return file_digest(path)
+
+    require(isinstance(spec["tests"], dict), "Supply named test inputs")
+    manifest = dict(
+        parent=parent, tree=tree, inputs=spec["inputs"], source=digest(b"\0".join(source)),
+        build=fingerprint(spec["artifact"]), non_build=files,
+        tests={key: fingerprint(path) for key, path in spec["tests"].items()},
+    )
+    report = dict(build_manifest=manifest)
+    if "previous" in spec:
+        report["recheck"] = build_delta(spec["previous"], manifest)
+    else:
+        validate_manifest(manifest)
+    return report, True
 
 
 def scan(spec):
@@ -318,6 +407,7 @@ def benchmark(spec):
 if __name__ == "__main__":
     os.umask(0o077)
     actions = {f.__name__: f for f in (files, compare, trace, control, scan, samples, run, benchmark)}
+    actions["build-inputs"] = build_inputs
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=actions)
     try:

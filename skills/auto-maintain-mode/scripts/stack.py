@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from app_evidence import ComparisonHTML
 from constraints import canonical, digest, oid, require
+from operations import require_leaf
 
 
 def status(checks):
@@ -87,7 +88,7 @@ def inspect_stack(state, resume=None):
         event = state.prs[cycle]
         number = event["number"]
         branch = state.branch(cycle)
-        base, parent = event["base"], event["parent"]
+        base, parent = event["base"], event.get("base_parent", event["parent"])
         pr = output("gh", "pr", "view", str(number), "--repo", repo, "--json", fields)
         commit = api("/git/commits/" + event["head"])
         errors = comparison_errors(state, cycle, api) if cycle in state.media else []
@@ -118,11 +119,7 @@ def inspect_stack(state, resume=None):
                 pr["state"] == "MERGED" and live == resume["base"],
                 "Resume requires a merged tip and the current target",
             )
-            open_prs = api("/pulls?state=open", "--paginate", "--slurp")
-            require(
-                all(other["base"]["ref"] != branch for page in open_prs for other in page),
-                "An open PR still targets this branch",
-            )
+            require_leaf(api, branch)
         rollup = pr["statusCheckRollup"]
         require(isinstance(rollup, list), "Missing check rollup")
         checks = [
@@ -168,7 +165,7 @@ def inspect_stack(state, resume=None):
         )
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for pr in pool.map(inspect_pr, state.prs):
+        for pr in pool.map(inspect_pr, state.stack_prs):
             if pr["errors"] or pr["unseen"]:
                 blocked.append(pr["number"])
             report["prs"].append(pr)

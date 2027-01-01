@@ -17,7 +17,7 @@ def context(data):
     )
     for key in ["base", "skills_sha"]:
         oid(data[key])
-    return {"context": data, "events": {}, "timestamps": {}}
+    return {"context": data, "events": {}, "timestamps": {}, "policy_version": 1}
 
 
 MODES = (
@@ -33,7 +33,6 @@ MODES = (
     "testing",
 )
 PRIORITIES = ("regression", "critical", "explore", "normal", "marginal")
-RATINGS = {"low", "medium", "high"}
 
 
 def validate_note(note):
@@ -76,17 +75,13 @@ class Discovery:
             self.ends[ref] = at
 
     def budget(self, now):
-        limit = (self.deadline - self.start).total_seconds() / 5
         intervals = defaultdict(list)
         for key, (_, mode, start) in self.starts.items():
             end = min(self.ends.get(key, now), self.deadline)
             intervals[mode].append((start, max(start, end)))
         used = elapsed(pair for group in intervals.values() for pair in group)
         return dict(
-            allocated_seconds=limit,
             used_seconds=used,
-            remaining_seconds=max(0, limit - used),
-            overrun_seconds=max(0, used - limit),
             active=sorted(self.starts.keys() - self.ends.keys()),
             last_end=max(self.ends.values()).isoformat() if self.ends else None,
             mode_seconds={mode: elapsed(group) for mode, group in intervals.items()},
@@ -99,8 +94,14 @@ class RunState:
     def __init__(self, journal):
         self.run = context(journal["context"])["context"]
         self.discovery = Discovery(self.run)
+        self.change_policy = journal.get("policy_version", 0)
+        self.failed_cycles = defaultdict(set)
+        self.rejected = set()
+        self.recent_fixes = []
         self.tip = self.baseline = self.run["base"]
         self.prs = {}
+        self.repairs = {}
+        self.retired = set()
         self.media = {}
         self.active = []
         self.events = {}
@@ -141,8 +142,37 @@ class RunState:
         kind = event["kind"]
         if kind == "pr":
             self.publish(event)
+            candidate = self.events[self.evidence.plans[cycle]["version"]]
+            self.failed_cycles.pop(candidate["item"], None)
+            if candidate.get("change_kind") == "bugfix":
+                self.recent_fixes = [*self.recent_fixes[-1:], (candidate["area"], cycle)]
+            else:
+                self.recent_fixes.clear()
             if event.get("comparison_urls"):
                 self.media[cycle] = key
+        elif kind == "repair":
+            proof = self.gate(cycle)
+            token = text_field(event, "token")
+            require(
+                self.active and cycle not in self.repairs and cycle not in self.publication
+                and self.review_holds.get(token) == proof["item"],
+                "Bind a fresh verified repair to the blocking review before committing",
+            )
+            previous = self.active[-1]
+            tip = self.prs[previous]
+            require(
+                event["number"] == tip["number"] == self.direct.get(token)
+                and proof["parent"] == tip["head"],
+                "Only the reviewed stack tip can be repaired in place",
+            )
+            require(
+                previous not in self.media and not proof.get("comparisons"),
+                "Use a stacked repair for comparison media",
+            )
+            self.repairs[cycle] = dict(
+                token=token, previous=previous, number=tip["number"],
+                branch=self.branch(previous), base_parent=tip.get("base_parent", tip["parent"]),
+            )
         elif kind == "media_update":
             previous = self.media.get(cycle)
             require(
@@ -206,10 +236,17 @@ class RunState:
             self.upstream = event
         elif kind == "stack":
             require(
-                [x["number"] for x in event["report"]["prs"]] == [pr["number"] for pr in self.prs.values()],
+                [x["number"] for x in event["report"]["prs"]] == [pr["number"] for pr in self.stack_prs.values()],
                 "Snapshot does not describe the recorded stack",
             )
             self.stack_key = key
+        elif kind == "candidate_rejected":
+            frozen = self.evidence.frozen[cycle]
+            require(cycle not in self.verified and cycle not in self.rejected and frozen["tree"] == event["tree"],
+                    "Reject only an unaccepted frozen candidate")
+            text_field(event, "evidence")
+            self.rejected.add(cycle)
+            self.failed_cycles[self.evidence.plans[cycle]["item"]].add(cycle)
         elif kind == "freeze":
             self.evidence.freeze(self, event)
         elif kind == "checklist":
@@ -217,7 +254,9 @@ class RunState:
         elif kind == "result" or kind in ("evidence", "finding") and "verdict" in event:
             self.evidence.observe(self, key, event)
             if event["verdict"] != "pass":
-                item = event.get("item") or self.evidence.plans.get(cycle, {}).get("item")
+                item = self.evidence.plans[cycle]["item"] if kind == "result" else event.get("item")
+                if kind == "result" and event["verdict"] == "fail":
+                    self.failed_cycles[item].add(cycle)
                 if item in self.current_proofs:
                     self.invalidate(item, event)
         elif kind == "resolution":
@@ -283,19 +322,25 @@ class RunState:
                 require(action == pending["action"], "Wrong receipt action")
                 proof = self.events[self.verified[cycle]]
                 require(oid(event["head"]) == pending.get("head", event["head"]), "Unexpected commit")
-                if action in ("commit", "create", "edit"):
+                if action == "commit" and "identity" in pending:
+                    identity = pending["identity"]
+                    require(event.get("identity") == identity
+                            and event["author"] == event["committer"] == identity["login"],
+                            "Commit receipt differs from the permitted leader identity")
+                repair_push = action == "push" and cycle in self.repairs
+                if action in ("commit", "create", "edit") or repair_push:
                     require(
                         (event["tree"], event["parent"]) == (proof["verified"], proof["parent"]),
                         "Unexpected tree or parent",
                     )
-                if action in ("create", "edit"):
+                if action in ("create", "edit") or repair_push:
                     require(
                         event["base"] == pending["base"]
                         and event["url"]
                         == f"https://{self.run['host']}/{self.run['repo']}/pull/{event['number']}",
                         "Unexpected PR readback",
                     )
-                    if action == "edit":
+                    if action == "edit" or repair_push:
                         require(pending["number"] == event["number"], "Edited a different PR")
                 self.publication.setdefault(cycle, {})[action] = event
         del self.pending_writes[ref]
@@ -366,6 +411,13 @@ class RunState:
         require(ref, "Record independent verification before publication")
         proof = self.events[ref]
         item = proof["item"]
+        if cycle in self.repairs:
+            repair = self.repairs[cycle]
+            require(
+                self.active and self.active[-1] == repair["previous"]
+                and self.review_holds.get(repair["token"]) == item,
+                "The original PR or review changed",
+            )
         require(
             self.allowed(item)
             and self.current_proofs.get(item) == ref
@@ -376,7 +428,13 @@ class RunState:
         self.evidence.validate(self, proof)
         return proof
 
+    @property
+    def stack_prs(self):
+        return {c: pr for c, pr in self.prs.items() if c not in self.retired}
+
     def branch(self, cycle):
+        if cycle in self.repairs:
+            return self.repairs[cycle]["branch"]
         return f"auto-maintain/{self.run['run_id']}/{cycle}"
 
     def resolve_steer(self, event):
@@ -402,19 +460,22 @@ class RunState:
             oid(event[field])
         cycle, number = event["cycle"], event["number"]
         require(type(number) is int and number > 0, "Invalid PR number")
-        require(
-            cycle not in self.prs and all(p["number"] != number for p in self.prs.values()),
-            "PR number or cycle already recorded",
-        )
-        base = self.branch(self.active[-1]) if self.active else self.run["branch"]
+        proof = self.gate(cycle)
+        receipts = self.publication.get(cycle, {})
+        repair = self.repairs.get(cycle)
+        if repair:
+            base = self.prs[repair["previous"]]["base"]
+            require(number == repair["number"] and "push" in receipts, "Missing confirmed repair push")
+            readback = receipts["push"]
+        else:
+            require(all(p["number"] != number for p in self.prs.values()), "PR number already recorded")
+            base = self.branch(self.active[-1]) if self.active else self.run["branch"]
+            require("create" in receipts, "Record the confirmed PR creation receipt first")
+            readback = dict(receipts["create"], **receipts.get("edit", {}))
         require(
             event["base"] == base and event["parent"] == self.tip and event["head"] != self.tip,
             "Unexpected PR base or parent",
         )
-        proof = self.gate(cycle)
-        receipts = self.publication.get(cycle, {})
-        require("create" in receipts, "Record the confirmed PR creation receipt first")
-        readback = dict(receipts["create"], **receipts.get("edit", {}))
         require(
             all(
                 readback.get(k) == event.get(k)
@@ -428,7 +489,11 @@ class RunState:
         )
         if self.items[proof["item"]]["status"] == "improved":
             self.regressions.discard(proof["item"])
+        require("base_parent" not in event, "PR base parent comes from its first publication")
         self.prs[cycle] = dict(event, url=readback["url"])
+        if repair:
+            self.retired.add(self.active.pop())
+            self.prs[cycle]["base_parent"] = repair["base_parent"]
         self.active.append(cycle)
         self.tip = event["head"]
 
@@ -439,6 +504,7 @@ class RunState:
             item["status"] == "candidate" and item["revision"] == self.tip == event["parent"],
             "Verify a current candidate on its confirmed parent",
         )
+        require(cycle not in self.rejected, "Rejected candidate needs a new cycle")
         require(cycle not in self.prs and cycle not in self.verified, "Cycle already accepted")
         oid(event["candidate"])
         require(
@@ -491,30 +557,51 @@ class RunState:
         text_field(event, "evidence")
         require(event["revision"] == self.tip, "Disprove the concern at the current tip")
 
+    def mode_reviews(self):
+        reviews = [
+            dict(item=item, reason="failed_candidates", cycles=sorted(cycles, key=int))
+            for item, cycles in self.failed_cycles.items() if len(cycles) >= 2
+        ]
+        if len(self.recent_fixes) == 2 and self.recent_fixes[0][0] == self.recent_fixes[1][0]:
+            reviews.append(dict(area=self.recent_fixes[0][0], reason="adjacent_bugfixes",
+                                cycles=[cycle for _, cycle in self.recent_fixes]))
+        return reviews
+
+    def classify(self, event):
+        kind = event.get("change_kind")
+        require(kind in ("bugfix", "contract-extension", "feature", "maintenance"),
+                "Classify the change separately from the specialist mode")
+        if kind == "feature":
+            source = text_field(event, "request")
+            if source == "initial":
+                prompt = self.run["authorization"]
+            else:
+                steer = self.events.get(source, {})
+                require(steer.get("kind") == "steer", "Reference an explicit user request")
+                prompt = steer["prompt"]
+            require(text_field(event, "requested_behavior") in prompt,
+                    "Quote the requested feature from the referenced user instruction")
+
     def opportunity(self, event):
         item, mode, area = event["item"], event["mode"], text_field(event, "area")
         label(item)
         oid(event["revision"])
         text_field(event, "evidence")
         require(mode in MODES, "Invalid mode")
-        priority, status = event["priority"], event["status"]
+        priority, status = event.get("priority"), event["status"]
         if "diagnosis" in event:
             require(status == "candidate", "Attach the diagnosis to a candidate")
             diagnosis = event["diagnosis"]
             require(isinstance(diagnosis, dict), "Supply a diagnosis with supporting evidence")
             text_field(diagnosis, "cause")
             text_field(diagnosis, "evidence")
-        require(priority in PRIORITIES, "Invalid opportunity priority")
+        require(priority is None or priority in PRIORITIES, "Invalid opportunity priority")
         require(
             status in ("planned", "candidate", "no_change", "improved", "blocked", "deferred"),
             "Invalid opportunity status",
         )
-        for field in ("impact", "confidence", "cost"):
-            require(field not in event or event[field] in RATINGS, f"Invalid {field}")
-        if status == "planned":
-            require(priority == "explore", "Uninvestigated work needs a discovery brief")
-        if status in ("candidate", "improved"):
-            require(priority != "explore", "Rank the evidenced change before selection")
+        if status == "candidate" and self.change_policy:
+            self.classify(event)
         if priority == "regression":
             self.regressions.add(item)
             self.track(item, event)
@@ -588,7 +675,14 @@ class RunState:
             unresolved=list(self.evidence.pending),
             pending_steers=list(self.pending_steers.values()),
             queue=queue,
+            mode_reviews=self.mode_reviews(),
             gaps=gaps,
             unpublished=unpublished,
+            clock=dict(
+                started_at=self.discovery.start.isoformat(),
+                deadline=self.discovery.deadline.isoformat(),
+                elapsed_seconds=max(0, (now - self.discovery.start).total_seconds()),
+                remaining_seconds=max(0, (self.discovery.deadline - now).total_seconds()),
+            ),
             budget=self.discovery.budget(now),
         )

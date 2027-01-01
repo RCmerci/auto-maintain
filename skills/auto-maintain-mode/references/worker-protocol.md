@@ -2,18 +2,18 @@
 
 The leader reads this file and sends the relevant instructions in the kickoff. Workers on another VM need no local copy of the leader skill.
 
-## Choose one role
+Assign one role per worker. Use `baseline` for inventory and `publish` for the separate VM publisher. For `investigate`, `implement` and `verify`, choose a [specialist](discovery.md#select-a-mode) and give the worker its [share of the evidence](#evidence-ownership).
 
-| Role | Input | Checkout access | Decision returned to the leader |
-| --- | --- | --- | --- |
-| `investigate` | Mode, bounded area, relevant history, and time limit. A known problem is optional. | Read-only | Rank actionable candidates or explain why none qualifies. |
-| `implement` | One selected outcome, baseline, edit scope, and acceptance checks | Assigned paths only | Return the change and local checks for independent verification. |
-| `verify` | Frozen candidate tree ID, parent SHA, baseline, replay recipe, and checks | Read-only | Report pass, fail, or inconclusive for each criterion. Never repair. |
+## Enforce tool permissions
 
-Choose expertise by task. A testing specialist can verify a repair made by a bugfix specialist. During [discovery](discovery.md), assign each investigator one mode, one area and a question that can be answered without editing product code. Multiple modes may investigate the same revision in parallel with private fixtures and separate outputs. Return evidence, limits, open questions and any viable candidates to the leader. No investigator selects the next mode or starts a repair.
+Use a private VM account with a trusted pi installation, shell and extensions. Keep credentials and unrelated code off that VM. Deploy the reviewed helpers to the run's `tools/` directory before preparing the workspace. Inspect the project files and approve only that workspace for pi. The preparation script links `.pi/extensions/worker-guard.js` to the deployed guard. The leader exports a per-pane policy and checks the visible pi status against the assignment and guard digest before sending the brief. A missing or incorrect marker stops dispatch. Reconcile the idle pane and fix the installation or move to another verified VM. Never send a manual kickoff around the check.
 
-Investigators may return multiple findings. Select one logical change per implementation cycle. If a change could ship or be reverted independently without weakening the selected outcome, give it its own cycle even when the mode matches.
-Use a fresh worker identity for each task. Release investigators after reviewing their evidence. Skip investigation only with current evidence for the same baseline. Give the integration owner the [candidate tree protocol](candidate-tree.md). Tell each verifier where to find the frozen source or the approved build and how to verify its identity.
+- Use absolute paths with `read`, `ls` and `grep`. Read only the assigned checkout, task, skills and retained evidence of declared `uses`. Do not follow links.
+- Use `write` and `edit` under the task's `work/probes/` and `evidence/reports/`. Only implementers may also edit assigned product paths. Stop all edits before calling `am-run freeze` separately. The resulting `evidence/freeze/` closes product edits for this task.
+- A publisher cannot edit files or run recipes. Its only bash call is `am-run commit` with a [leader-supplied permit](publication.md#one-operation). The leader handles resource release and external actions.
+- All other bash calls must exactly match an assigned `am-run NAME`. The guard replaces that label with a fixed invocation of the VM dispatcher. Arguments, pipes, redirection and arbitrary tools are blocked. Report missing operations to the leader.
+
+The guard governs pi tool calls. It cannot confine programs launched by a recipe, build script, Git hook or test. Use a disposable VM with appropriate filesystem and network isolation for untrusted code. Review each recipe and its inputs before granting it. Never grant a generic shell, interpreter, package runner with worker-controlled arguments or execution of a worker-writable script.
 
 ## Scope experiments explicitly
 
@@ -31,7 +31,7 @@ When a blocking finding arrives, ask what remaining work could change the diagno
 
 ## Compose the brief
 
-Use the [worker commands](execution.md#worker-lifecycle) to preview the exact assignment and dispatch it once. The leader authors the goal, scope, exclusions, experiment permissions, acceptance checks and expected report. Review the rendered brief. Include the verified absolute paths for the checkout, private tasks, [measurement tools](verification.md), inputs and prior evidence. Give only the assigned specialist the pinned mode path. Use `baseline` for general inventory and `publish` for a separate VM worker authorized only to commit locally.
+Use the [worker commands](execution.md#worker-lifecycle) to preview the exact assignment and dispatch it once. The leader authors the goal, scope, exclusions, experiment permissions, acceptance checks and expected report. Review the rendered brief. Include the verified absolute paths for the checkout, private tasks, [measurement tools](verification.md), inputs and prior evidence. Give only the assigned specialist the pinned mode path.
 
 For app work, supply the [user operation](product-evidence.md#exercise-the-running-app), platform, expected build, access method, fixture, starting state, controls, actions, visible result and any relevant persisted effects. Assign `capture` only to the role responsible for the artifact. Keep authentication, private content and unrelated windows outside every capture. Verify the attachment route before edits when media is required. If a new impact appears, obtain its parent baseline and update the assignment first.
 
@@ -47,23 +47,15 @@ Pass only the relevant history. Revisit a prior finding when the code, evidence,
 
 Read the assigned role's sources as needed. Resolve skill directories beside the VM's `poteto-mode` and playbooks under its `playbooks/` directory. Use the relevant local methods only. Do not initiate panels, nested workflows, commits, pushes, PRs, external messages, or skill edits. Report missing prerequisites and conflicting steps to the leader. A workflow's broader permissions never override the brief.
 
-When a task uses `$statechart`, include permission in the brief for the skill to install its required dependencies on the assigned VM, including Java and TLC via mise. Keep models and outputs in private scratch space. Other host tool installations remain out of scope.
+When a task uses `$statechart`, assign a reviewed setup recipe for required dependencies on the VM, including Java and TLC via mise. Keep models and outputs in private scratch space. Other host tool installations remain out of scope.
 
 ## Evidence ownership
 
-A specialist's Evidence section describes the completed cycle. Copy only the applicable row into the brief. Keep each worker's artifacts separate and identify the revision and producer.
+Keep each worker's artifacts separate and identify the revision and producer.
 
 | Owner | Deliverable |
 | --- | --- |
-| Investigator | **Before** on the recorded parent SHA. Exercise the affected interface and retain safe reproduction steps and any required captures. Report scope, reproduction, expected and observed behavior, impact, proposed improvement, risk, cost, and verification method. For a coverage gap, include the producer trace or public contract. If nothing qualifies, report coverage and limits. |
-| Implementer | Choose local checks for the change. Report what ran, gaps, changed paths, reusable inputs and remaining risks. Local results cannot substitute for independent verification. |
-| Verifier | **After** on the frozen candidate. For visual comparisons, use `before-after` to produce and inspect the finished comparison. Own the detailed review of assigned behavior. Divide source review and workflow checks as needed. Independently exercise the assigned interface. For app paths, run a [verified build](candidate-tree.md#reuse-a-build) on private state. Check visible results and side effects. Report parent SHA, observed tree ID, replay steps, expected and actual outcomes, regressions, artifact paths, uncertainty, and omitted checks. Never repair. |
-| Leader | Match Before and After to the same scenario and revision pair. Review scope and risk against the diff and results. Check the finished comparison against both originals. Inspect implementation details where risk or conflicting evidence warrants it. Reject gaps and discrepancies. Check that the verifier did not write any part of the change. Record [independent verification](run-tools.md#independent-verification) and the comparison in the local journal. Stage approved attachments privately on the leader. |
-
-If investigation was skipped, reuse a matching baseline or assign a read-only baseline worker before edits. Keep executable regression recipes and their input hashes in retained evidence. The assigned verifier runs applicable earlier recipes on the current frozen tree and records any changed assumption, drift or omission. Missing required evidence blocks acceptance. A changed parent requires a new baseline. A changed candidate requires a fresh verifier and new After evidence.
-
-## Stop conditions
-
-- Recommend `no_change` for an adequate current result, a repeated finding with no new evidence, or a benefit too small for its cost. Lack of access or failed verification is never proof that nothing needs fixing.
-- Return `deferred` when the scope or time budget cannot cover the work and verification. Return `blocked` for missing prerequisites or an unresolved decision. Preserve evidence and stop before crossing a boundary.
-- The leader assigns the final outcome. Only publish a nonempty, independently verified change. Isolate rejected or inconclusive edits before reusing the checkout.
+| Investigator | Inspect the parent read-only. Report scope, observations, limits, likely cause and any required Before capture. |
+| Implementer | Edit assigned paths only. Return changed paths, local checks, reusable inputs and remaining risks. |
+| Verifier | Exercise the affected interface on the frozen tree without edits. Report the parent, tree, steps, expected and observed results, gaps and a verdict for each case. Supply any required After capture and comparison. |
+| Leader | Review the diff and evidence. Match scenarios and revisions, compare the finished media with the originals and resolve discrepancies before [acceptance](run-tools.md#independent-verification). |

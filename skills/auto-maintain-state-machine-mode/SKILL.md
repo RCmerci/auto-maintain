@@ -1,34 +1,24 @@
 ---
 name: auto-maintain-state-machine-mode
-description: Use in an assigned auto-maintain cycle to investigate, implement, or verify lifecycle invariants and repairs to invalid transitions.
+description: Use for assigned work on lifecycle invariants, invalid transitions and progress.
 ---
 
 # Check reachable states and progress
 
 ## Investigate
 
-- Use the read-only methods in `investigation.md` and `$principle-model-the-domain` to locate state owners, including scattered flags. Enumerate states, events, guards, transitions, and effects.
-- Derive safety and liveness properties from the contract. Check illegal combinations, unreachable states, missing edges, unintended terminal states, deadlocks, and livelocks.
-- Explore duplicate, late, and reordered events around cancellation, retry, and restart. Name progress assumptions and distinguish valid terminal states.
-- For complex interleavings, consult the modeling guidance in `$create-formal-verification-skill`. Use `$statechart` with TLA+ when available and appropriate. Keep models in scratch. Do not create skills.
-- Replay potential counterexamples against real code before recommending a repair. Separate model drift from an implementation failure.
+Trace state owners, including scattered flags. Derive safety and progress guarantees from the contract. Check which events, guards and effects can lead to an illegal state or prevent progress. Try duplicate, late or reordered events around cancellation, retry and restart.
+
+When direct replay cannot cover the interleavings, consider a bounded model such as TLA+ in scratch. Reproduce counterexamples in real code before proposing a repair.
 
 ## Implement
 
-- Repair only an assigned, reproduced violation. Use `$principle-foundational-thinking` for ownership and `$principle-type-system-discipline` to exclude impossible combinations where practical.
-- Encode the failing event sequence as a regression check. Preserve the property and legal transitions.
+Repair the assigned, reproduced violation. Make impossible combinations unrepresentable where practical. Preserve legal transitions and capture the failing event sequence in a regression check.
 
 ## Verify
 
-- When using a model, compare its actions and atomicity with current code. Use drift analysis from `$maintain-formal-verification-skill` for existing checks. Distinguish model drift from product defects.
-- Replay counterexamples against the implementation. Check the original failure and neighboring legal paths after a repair. State explored bounds and untested orders.
+Replay the violating sequence and nearby legal paths. If using a model, compare its actions and atomicity with the implementation. Distinguish model drift from product defects.
 
 ## Evidence
 
-For a model check, use `verification.py run` with the assigned model, configuration, bounds and result fields. Interpret the trace against the implementation and explain which interleavings were explored.
-
-Report the relevant events, guards, expected and actual effects, reproduction steps and limits. Include a short violating path if found. Diagram the states when useful. For a repair, also supply your side of the product replay. For visible symptoms, report the trigger and outcome. Use the assigned `before-after` skill for any visual evidence.
-
-## Skip when
-
-Skip speculative rewrites or formal modeling when a small direct replay suffices. A model-only counterexample warrants investigation before any product repair.
+Give the shortest known violating path, expected and observed effects, progress assumptions, explored bounds and untested orders.

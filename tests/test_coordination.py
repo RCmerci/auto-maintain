@@ -1,7 +1,7 @@
 import datetime
 import json
 
-from test_operations import BASE, Sandbox, sha
+from test_operations import BASE, TOOLS, Sandbox, sha
 
 
 class Workers(Sandbox):
@@ -34,13 +34,20 @@ elif op==['tab','create']:
     out={'root_pane':{'pane_id':'p'+str(n)}}
 elif op==['pane','process-info']:
     out={'process_info':{'foreground_processes':[{'name':'zsh','cwd':os.environ['TEST_WORKSPACE']}]}}
+elif op==['pane','run']:
+    import hashlib
+    assert args[5].startswith('export AM_WORKER_POLICY=')
+    token=args[5].split('=',1)[1]
+    marker='am-'+hashlib.sha256((token+os.environ['GUARD_HASH']).encode()).hexdigest()[:20]
+    (root/'marker').write_text(marker)
+    out={}
 elif op==['agent','prompt']:
     assert a['name']==args[4]
     (root/'sent').write_text(args[5])
     out={}
 elif op==['agent','read']:
     if args[5:]==['--source','visible']:
-        out, raw=a['visible'], a.get('visible_raw')
+        out, raw=a.get('visible',(root/'marker').read_text()), a.get('visible_raw')
     else:
         assert args[5:]==['--source','recent-unwrapped','--lines','200']
         out, raw=a.get("text","task report"), a.get('text_raw')
@@ -56,6 +63,7 @@ else: raise ValueError(args)
 print(json.dumps(dict(result=out)))
 """,
         )
+        self.env["GUARD_HASH"] = sha((TOOLS / "worker-guard.js").read_bytes())
         self.env["TEST_WORKSPACE"] = str(self.root / BASE)
         self.request = dict(
             cycle="01",
@@ -82,6 +90,11 @@ print(json.dumps(dict(result=out)))
 
     def worker_call(self, action, ok=True, **overrides):
         return self.cli("leader", "worker", self.run, action, data=dict(self.request, **overrides), ok=ok)
+
+    def test_guard_mismatch_withholds_prompt(self):
+        self.env["GUARD_HASH"] = "0" * 64
+        self.worker_call("start", ok=False)
+        self.assertFalse((self.root / "sent").exists())
 
     def test_observe_managed_vm_resources(self):
         self.fake(
@@ -495,6 +508,12 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
                 "Use $poteto-mode from /opt/poteto-mode/SKILL.md for this task.",
             ],
         )
+        self.assertIn("am-run commit", pub)
+        self.worker_call("brief", phase="publish", recipes={"check": "a" * 64}, ok=False)
+        self.worker_call("brief", recipes={"commit": "a" * 64}, ok=False)
+        self.worker_call("brief", recipes={"test > file": "a" * 64}, ok=False)
+        self.worker_call("brief", recipes={"check": "missing"}, ok=False)
+        self.assertIn("am-run check", self.worker_call("brief", recipes={"check": "a" * 64})["brief"])
         self.assertNotIn("Before / After", pub)
         self.assertIn("Do not spawn", pub)
         self.worker_call("brief", phase="publish", capture="recordings", ok=False)
@@ -506,7 +525,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
 
     def candidate(self, **fields):
         self.record("idea", "opportunity", item="tap", mode="bugfix", area="scroll",
-                    revision=self.base, priority="normal", status="candidate", evidence="Lost tap", **fields)
+                    revision=self.base, priority="normal", status="candidate", change_kind="bugfix", contract="Tap updates the view", evidence="Lost tap", **fields)
 
     def checklist(self, **fields):
         self.record("plan", "checklist", item="tap", parent=self.base, cases={"tap": "reader"}, **fields)
@@ -539,7 +558,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.candidate()
         self.checklist(timing_sensitive=False)
         self.record("new", "opportunity", item="tap", mode="state-machine", area="scroll",
-                    revision=self.base, priority="normal", status="candidate", evidence="New findings",
+                    revision=self.base, priority="normal", status="candidate", change_kind="bugfix", contract="Tap updates the view", evidence="New findings",
                     diagnosis=self.diagnosis())
         self.record("revised", "checklist", item="tap", parent=self.base, cases={"tap": "reader"},
                     timing_sensitive=True, confirmed_diagnosis="new")
@@ -555,8 +574,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.checklist(timing_sensitive=True, confirmed_diagnosis="idea", ok=False)
         self.checklist(timing_sensitive=False, diagnosis=d, ok=False)
         self.checklist(timing_sensitive="false", ok=False)
-        self.checklist(ok=False)
-        self.checklist(timing_sensitive=False)
+        self.checklist()
 
     def test_manual_writer_requires_current_checklist_and_cannot_override_diagnosis(self):
         self.candidate(diagnosis=self.diagnosis())
@@ -571,7 +589,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.record("writer", "task", **dict(writer, item="different"), ok=False)
         self.record("writer", "task", **writer)
         self.record("updated", "opportunity", item="tap", mode="bugfix", area="scroll",
-                    revision=self.base, priority="normal", status="candidate", evidence="New findings",
+                    revision=self.base, priority="normal", status="candidate", change_kind="bugfix", contract="Tap updates the view", evidence="New findings",
                     diagnosis=self.diagnosis())
         self.record("retry", "task", **writer, ok=False)
         self.worker_call("brief", phase="implement", mode="bugfix", item="tap", paths=["source"], ok=False)

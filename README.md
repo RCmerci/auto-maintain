@@ -1,6 +1,6 @@
 # auto-maintain
 
-[Auto Maintain Mode](skills/auto-maintain-mode/SKILL.md) coordinates time-boxed repository maintenance from a local agent session. Read-only discovery explores risks across the repository. Each implementation cycle with verified changes opens one ready-for-review GitHub PR. The next PR targets the preceding PR's branch. The leader never merges the stack.
+[Auto Maintain Mode](skills/auto-maintain-mode/SKILL.md) coordinates time-boxed repository maintenance from a local agent session. Read-only discovery explores risks across the repository. Each verified change opens a ready-for-review GitHub PR unless it qualifies for a [review repair on the same PR](skills/auto-maintain-mode/references/publication.md#append-a-review-repair). The leader’s active GitHub CLI account supplies both Git author and committer. The next PR targets the preceding PR's branch. The leader never merges the stack.
 
 The agent decides what to investigate, what counts as evidence, whether to accept a change and which actions the user authorized. Scripts execute explicit requests, enforce constraints and preserve observations. Start with the [operator guide](skills/auto-maintain-mode/references/run-tools.md) and the [operation inventory](docs/operations.md).
 
@@ -50,7 +50,7 @@ The tools use only these locations. They do not migrate existing files. Reconcil
 - Use Python 3.9+ and Git on both Unix hosts. The leader needs an authenticated GitHub CLI with `gh api --paginate --slurp` support for read-only stack inspection.
 - The leader runs inside Herdr with `herdr` and `herdr-leader-mode`.
 - A verified Herdr VM runs pi workers with an isolated checkout and `poteto-mode` including its `worker.md`. The VM publisher only commits locally. The [local leader](skills/auto-maintain-mode/SKILL.md#publication-plan) privately fetches the verified commit and performs all GitHub updates with its own `gh` and active login.
-- Before discovery, the leader [pins the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub in a separate pi workspace for each run on each VM. Resuming a run reuses the recorded commit. The VM also needs the [pstack skills used by the selected mode](docs/worker-modes.md).
+- Before discovery, the leader [pins the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub in a separate pi workspace for each run on each VM. Resuming a run reuses the recorded commit. Check the prerequisites for the [selected mode](skills/auto-maintain-mode/references/discovery.md#select-a-mode) on the VM.
 - [Exercise the affected interface](skills/auto-maintain-mode/references/product-evidence.md#exercise-the-running-app). Use the running app for app behavior. For non-GUI work, verify the actual CLI, API, service, build or test path. For approved captures, the leader needs `gh pr create --attach` or `gh pr edit --attach` for the selected operation and `curl` for readback. [Attach media to the PR description](skills/auto-maintain-mode/references/publication.md#attachments) only. Keep captures outside all Git repositories.
 
 ## Run
@@ -79,9 +79,9 @@ The leader reconciles requests with the user's latest intent, dependencies and m
 
 ## How work is selected
 
-[Discovery](skills/auto-maintain-mode/references/discovery.md) starts with questions about real workflows. A lifecycle review can uncover invalid transitions, and a benchmark can show that a proposed optimization is unnecessary. Both count as investigations. The leader balances discovery, implementation and verification against the remaining time. The suggested exploration budget and wrap-up reserve guide planning.
+[Discovery](skills/auto-maintain-mode/references/discovery.md) starts with questions about real workflows. A lifecycle review can uncover invalid transitions, and a benchmark can show that a proposed optimization is unnecessary. Both count as investigations. The leader balances discovery, implementation and verification against the remaining time.
 
-Use [leader.py plan](skills/auto-maintain-mode/references/run-tools.md#opportunities-and-coverage) to inspect the current queue, discovery time remaining, blocking reviews, unpublished improvements and coverage by mode and area. The leader chooses what to pursue and which specialist fits each task. A testing specialist can verify a bugfix.
+Use [leader.py plan](skills/auto-maintain-mode/references/run-tools.md#opportunities-and-coverage) to inspect the current queue, discovery time spent, blocking reviews, unpublished improvements and coverage by mode and area. The leader chooses what to pursue and which specialist fits each task. A testing specialist can verify a bugfix.
 
 The writer chooses focused checks. The leader [allocates verification work](skills/auto-maintain-mode/references/worker-protocol.md#choose-verification-work) according to risk and project requirements. Independent verifiers can [reuse a verified build](skills/auto-maintain-mode/references/candidate-tree.md#reuse-a-build) with separate test state. A blocking finding prompts the leader to decide which remaining checks still help.
 

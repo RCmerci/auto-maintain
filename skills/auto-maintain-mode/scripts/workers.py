@@ -1,5 +1,6 @@
 """Run one explicit Herdr assignment and reconcile its owned session."""
 
+import base64
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from constraints import (
+    canonical,
     digest,
     file_digest,
     instant,
@@ -25,6 +27,22 @@ from operations import remote_tools
 from run_state import MODES
 
 
+def policy(state, spec):
+    fields = ("phase", "task", "cycle", "repo", "workspace", "directory", "poteto", "deadline")
+    grant = {k: spec[k] for k in fields}
+    role = spec["phase"]
+    recipes = spec.get("recipes", {})
+    require(isinstance(recipes, dict) and (role != "publish" or not recipes), "Invalid worker recipes")
+    for name, sha in recipes.items():
+        require(label(name) not in ("freeze", "commit") and re.fullmatch("[a-f0-9]{64}", sha), "Invalid recipe")
+    commands = {"implement": ["freeze"], "publish": ["commit"]}.get(role, [])
+    inputs = [str(Path(state.tasks[key]["directory"]) / "evidence") for key in spec.get("uses", [])]
+    return dict(
+        grant, parent=state.tip, paths=spec.get("paths", []), inputs=inputs,
+        recipes=recipes, commands=commands + sorted(recipes),
+    )
+
+
 def brief(state, spec):
     role = spec["phase"]
     mode = spec.get("mode")
@@ -34,11 +52,17 @@ def brief(state, spec):
         "Expected one specialist for this role",
     )
     roots = spec.get("paths", [])
+    require(isinstance(roots, list), "Supply a list of product paths")
     require((role == "implement") == bool(roots), "Only implementers have explicit product write paths")
     for path in roots:
-        relative(path)
+        require(".git" not in (part.lower() for part in relative(path).parts), "No Git metadata in worker paths")
     for key in ("workspace", "repo", "directory", "poteto"):
-        require(Path(spec[key]).is_absolute(), "Use absolute VM paths")
+        path = Path(spec[key])
+        require(
+            path.is_absolute() and ".." not in path.parts and path != Path("/") and str(path) == spec[key],
+            "Use normalized absolute VM paths",
+        )
+    grant = policy(state, spec)
     p = spec["poteto"]
     lines = [
         f"Read {p}/worker.md before anything else.",
@@ -72,6 +96,10 @@ def brief(state, spec):
             lines.append("Capture Before on the recorded parent and retain the original for the verifier.")
     if role == "publish":
         require(not spec.get("app"), "No app operations in a publisher brief")
+        lines.append(
+            "Wait for the leader to place evidence/permit.json. Run am-run commit once and report "
+            "evidence/receipt.json. Never retry an uncertain operation."
+        )
     lines.extend(
         [
             f"Role: {role}. Task: {label(spec['task'])}. Hard stop: {spec['deadline']}.",
@@ -79,6 +107,12 @@ def brief(state, spec):
             "Goal: " + text_field(spec, "goal"),
             "Scope: " + text_field(spec, "scope"),
             "Use private work and evidence under " + spec["directory"] + ". Leave release to the leader.",
+            "Use absolute paths with read, ls, grep, edit and write. "
+            "Write reports under evidence/reports and probes under work/probes unless publishing.",
+            "Allowed bash calls (exact strings only): "
+            + (", ".join("am-run " + key for key in grant["commands"]) or "none")
+            + ". Report any missing operation. Do not improvise a command.",
+            "Approved recipe digests: " + json.dumps(grant["recipes"], sort_keys=True),
             "Product edits: " + (", ".join(roots) if roots else "none") + ".",
             "Operate only on this VM. Do not spawn or delegate. Never change permissions, governing skills, "
             "deadlines, scope, acceptance criteria or memory. No destructive actions or shared process control.",
@@ -228,6 +262,7 @@ def start(state, spec, record, root):
             "capture",
             "item",
             "uses",
+            "recipes",
         )
         if k in spec
     }
@@ -260,6 +295,10 @@ def start(state, spec, record, root):
     record(key, dict(task, kind="task", pane=pane, brief_sha256=digest(prompt.encode())))
     (root / (key + ".brief")).write_text(prompt)
     shell(vm, pane, spec["workspace"])
+    token = base64.b64encode(canonical(policy(state, spec))).decode("ascii")
+    guard = file_digest(Path(__file__).with_name("worker-guard.js"))
+    marker = "am-" + digest((token + guard).encode())[:20]
+    herdr(vm, "pane", "run", pane, "export AM_WORKER_POLICY=" + token, output=False)
     require(datetime.now(timezone.utc) < deadline, "Assignment expired before start")
     require(file_digest(helper) == spec["helper_sha256"], "Herdr helper changed")
     subprocess.run([*args, "--start", name, "pi", pane], check=True, timeout=45, stdout=subprocess.PIPE)
@@ -267,10 +306,13 @@ def start(state, spec, record, root):
         agent = inventory(vm, name)
         if agent:
             require(agent.get("pane_id") == pane, "Worker started in another pane")
-            break
+            screen = herdr(vm, "agent", "read", name, "--source", "visible", output=False)
+            if marker in screen:
+                break
+            require(not re.search(r"am-[0-9a-f]{20}", screen), "Wrong worker guard")
         time.sleep(0.5)
     else:
-        raise SystemExit("Unconfirmed worker startup")
+        raise SystemExit("Unconfirmed worker guard startup")
     require(datetime.now(timezone.utc) < deadline, "Assignment expired before prompt")
     if spec["phase"] == "investigate":
         record(

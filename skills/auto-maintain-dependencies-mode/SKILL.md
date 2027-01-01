@@ -1,32 +1,22 @@
 ---
 name: auto-maintain-dependencies-mode
-description: Use in an assigned auto-maintain cycle to investigate, implement, or verify justified dependency removals, consolidation, or upgrades.
+description: Use for assigned dependency removals, consolidation and upgrades.
 ---
 
 # Maintain one dependency chain
 
 ## Investigate
 
-- Trace direct and transitive edges. Check duplicate versions, unused packages, standard library alternatives, and documented toolchain conflicts.
-- Before removal, inspect dynamic imports, runtime loading, plugins, generated code, package exports, and optional consumers. Apply `$blast-radius` to the most consequential assumption.
-- Compare build, distribution, and maintenance costs. Use `$benchmark-checklist` for measured claims. For upgrades, identify the needed behavior and relevant upstream change.
+Trace the dependency to its consumers. Look for duplicate versions, avoidable costs or a toolchain conflict. Check dynamic loading, plugins, generated code and optional exports before proposing removal. For an upgrade, identify the upstream change that solves the problem.
 
 ## Implement
 
-- Follow the repository's manifest, package manager, version, and lockfile policies. Use `$principle-subtract-before-you-add` to prefer a smaller dependency set when behavior permits.
-- Update affected consumers together. Regenerate only managed lockfiles using the project tool. Avoid unrelated resolutions, compatibility layers, and new tooling conventions.
+Follow project version and package manager policies. Update affected consumers together. Regenerate managed lockfiles with the project tool and avoid unrelated resolutions.
 
 ## Verify
 
-- Recreate the affected build in isolation using the project's normal dependency resolution. Use locked installation only where supported and expected.
-- Check the resolved graph and manifest diff. Explain transitive changes and unexpected drift. Exercise the actual consumer, including the optional path at risk.
+Recreate the build in isolation with the project's normal resolution process. Check the resolved graph against manifest changes. Exercise the consumer, including any optional path at risk.
 
 ## Evidence
 
-Use `verification.py compare` on the assigned package and version maps and `files` on locked inputs. Determine whether the observed graph changes are necessary by tracing consumers.
-
-Show before/after versions and paths, the concrete benefit, installation and build results, and consumer evidence. For removal, show how you ruled out indirect use.
-
-## Skip when
-
-Skip version chasing and unproven removals. Report unavailable registries, missing toolchains, or untested consumers as verification limits.
+Show the affected dependency paths, versions and concrete benefit. Explain transitive changes and any consumers you could not test.

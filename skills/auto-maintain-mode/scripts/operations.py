@@ -28,6 +28,7 @@ from constraints import (
 
 TOOLS = Path(__file__).resolve().parent
 HELPERS = (
+    "worker-guard.js",
     "vm.py",
     "verify-candidate.sh",
     "operations.py",
@@ -45,20 +46,8 @@ def clock(started_at, duration):
     hours, minutes = match.groups("0")
     seconds = int(hours) * 3600 + int(minutes) * 60
     require(seconds, "Duration must be positive")
-    return window(started_at, (instant(started_at) + timedelta(seconds=seconds)).isoformat())
-
-
-def window(started_at, deadline):
-    start, end = instant(started_at), instant(deadline)
-    seconds = (end - start).total_seconds()
-    require(seconds > 0, "Reversed time interval")
-    reserve = min(1800, seconds / 10)
-    return dict(
-        started_at=start.isoformat(),
-        deadline=end.isoformat(),
-        reserve_seconds=reserve,
-        wrap_up=(end - timedelta(seconds=reserve)).isoformat(),
-    )
+    start = instant(started_at)
+    return dict(started_at=start.isoformat(), deadline=(start + timedelta(seconds=seconds)).isoformat())
 
 
 def raw(*args, cwd=None, timeout=60):
@@ -85,8 +74,37 @@ def repo_id(url):
     return match[1].lower(), match[3] + "/" + name
 
 
+def use_logged_in_gh():
+    for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+        os.environ.pop(key, None)
+    os.environ["GH_PROMPT_DISABLED"] = "1"
+
+
+def leader_identity(host):
+    use_logged_in_gh()
+    account = api(host, "user")
+    login, uid = text_field(account, "login"), account["id"]
+    require(re.fullmatch(r"[a-zA-Z0-9_-]+", login) and type(uid) is int and uid > 0,
+            "Expected a GitHub user login and numeric account ID")
+    if host.lower() == "github.com":
+        email = f"{uid}+{login}@users.noreply.github.com"
+    else:
+        email = account.get("email")
+        require(isinstance(email, str) and re.fullmatch(r"[^<>@\s]+@[^<>@\s]+", email),
+                "This host requires a public commit email on the logged-in profile")
+    return dict(login=login, id=uid, email=email)
+
+
 def api(host, path, *options):
     return json.loads(raw("gh", "api", "--hostname", host, path, *options))
+
+
+def require_leaf(read, branch):
+    pages = read("/pulls?state=open", "--paginate", "--slurp")
+    require(
+        all(pr["base"]["ref"] != branch for page in pages for pr in page),
+        "An open PR still targets this branch",
+    )
 
 
 def remotes(repo, ctx):
@@ -463,6 +481,8 @@ def upstream(data):
 
 
 def main(action, data):
+    if action == "leader-identity":
+        return leader_identity(text_field(data, "host"))
     if action in ("deploy", "remote-check"):
         return remote_tools(data, action == "deploy")
     if action == "clock":
@@ -482,6 +502,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "action",
         choices=(
+            "leader-identity",
             "clock",
             "target",
             "probe",
@@ -499,6 +520,7 @@ if __name__ == "__main__":
         ),
     )
     try:
+        use_logged_in_gh()
         print(json.dumps(main(parser.parse_args().action, read_input()), indent=2))
     except (
         IndexError,

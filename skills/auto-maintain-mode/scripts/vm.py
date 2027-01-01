@@ -2,6 +2,7 @@
 """VM-local scratch, Logseq test process and frozen tree replay commands."""
 
 import argparse
+import base64
 import hashlib
 import json
 import math
@@ -10,12 +11,15 @@ import re
 import shutil
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from constraints import (
     canonical,
     digest,
     file_digest,
+    instant,
+    parse_object,
     read_input,
     require,
     text_field,
@@ -309,10 +313,54 @@ def replay(args):
         raise SystemExit(f"Replay failed. See {logs}")
 
 
+def worker_command(args):
+    policy = parse_object(base64.b64decode(os.environ["AM_WORKER_POLICY"], validate=True).decode())
+    task = Path(policy["directory"])
+    work = checked_work(task)
+    evidence = task / "evidence"
+    repo = Path(policy["repo"])
+    role, name = policy["phase"], args.name
+    require(task.name == policy["task"] and repo.resolve() == repo and repo.is_dir(), "Assignment moved")
+    require(name in policy["commands"], "Command not assigned")
+    remaining = (instant(policy["deadline"]) - datetime.now(timezone.utc)).total_seconds()
+    require(remaining > 0, "Assignment expired")
+    tools = Path(__file__).resolve().parent
+    if name == "commit":
+        require(role == "publish", "Publisher required")
+        permit = within(evidence, "permit.json")
+        require(permit.is_file() and permit.stat().st_nlink == 1, "Missing private permit")
+        data = permit.read_bytes()
+        ticket = parse_object(data.decode())
+        request = ticket["request"]
+        require(
+            request["action"] == "commit" and request["location"] == "vm"
+            and request["repo"] == str(repo) and ticket["parent"] == policy["parent"]
+            and ticket["cycle"] == policy["cycle"], "Permit outside assignment",
+        )
+        with (evidence / "receipt.json").open("xb") as receipt:
+            subprocess.run([tools / "publish.py", "--apply"], input=data, stdout=receipt,
+                           timeout=remaining, check=True)
+    elif name == "freeze":
+        require(role == "implement", "Implementer required")
+        subprocess.run([tools / "verify-candidate.sh", "freeze", policy["parent"], evidence / "freeze"],
+                       cwd=repo, timeout=remaining, check=True)
+    else:
+        require(role in ("baseline", "investigate", "implement", "verify"), "No publisher recipes")
+        recipe = within(task.parent.parent / "recipes", name)
+        require(recipe.is_file() and recipe.stat().st_nlink == 1
+                and file_digest(recipe) == policy["recipes"][name], "Unapproved recipe")
+        env = environment(work / "recipe-env")
+        env.update(TASK=str(task), REPO=str(repo), VM_TOOL=str(tools / "vm.py"))
+        subprocess.run([recipe], env=env, cwd=work, timeout=remaining, check=True)
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    worker = commands.add_parser("worker-command")
+    worker.add_argument("name", type=label)
+    worker.set_defaults(action=worker_command)
     commands.add_parser("observe").set_defaults(action=observe)
     for action in ("cache-preview", "cache-release"):
         commands.add_parser(action).set_defaults(action=caches, remove=action == "cache-release")
@@ -359,11 +407,13 @@ def main():
     tests.add_argument("recipes", nargs="+", type=Path)
     tests.set_defaults(action=replay)
     args = parser.parse_args()
+    if "AM_WORKER_POLICY" in os.environ:
+        require(args.action is worker_command, "Worker must use an assigned command")
     args.action(args)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         raise SystemExit(str(error))

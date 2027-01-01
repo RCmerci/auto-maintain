@@ -1,39 +1,35 @@
-# Multi-mode discovery
+# Choose a maintenance question
 
-A discovery cycle answers bounded questions on one confirmed revision. The leader owns prioritization. Each investigator uses a single pinned specialist, follows its investigation and skip rules and returns evidence without editing the product. Discovery never publishes.
+Start with a real operation, a reported failure, recent changes or a gap in earlier runs. Use a stable area name for each module. Compare the value of resolving a known issue with what another investigation could uncover.
 
-## Choose the questions
+## Select a mode
 
-Start with repository structure, real user operations, recent changes, known failures and coverage from any available local journals for this repository and branch. Name concrete areas such as editor input, search or worker startup. Use stable area names across runs. Separate the area from the mode. Reviewing cancellation in an editor and measuring input latency cover different modes in one area.
-
-Consider the following signals even when the backlog already contains bugs. Pick questions that could change what ships or how the project is maintained.
+Choose expertise for the question at hand. The investigator, writer and verifier can use different modes. Use the following examples when useful.
 
 | Mode | Signal | Example investigation |
 | --- | --- | --- |
-| state-machine | Flags, retries, cancellation or overlapping events | Identify the state owner and guards. Trace whether late completion after cancellation can restore a stale result. |
-| performance | Startup, repeated work, large inputs or latency-sensitive interactions | Choose a representative workload, measure variation with correct results, then profile the limiting operation separately. |
-| reliability | Interrupted writes, reconnects or resource ownership | In an owned fixture, compare retry after interruption with uninterrupted completion. Count durable effects and surviving resources. |
-| architecture | Multiple owners or high change impact | Trace one change through callers and writers. Which dependency or ownership boundary forces unrelated edits? |
-| simplify | Repeated rules, wrappers or obsolete paths | Find the smallest removable concept and trace indirect users before recommending deletion. |
-| testing | A critical contract with weak assertions | Trace a real producer and consumer. Which incorrect result could still pass? |
-| dependencies | A package with unclear use or a blocked build | Map direct and generated consumers and check a clean install path. |
-| dx | Repeated setup, build or diagnosis friction | Replay a contributor task from a clean checkout and locate the avoidable step. |
-| docs | Unclear or changed user workflow | Execute a documented procedure and compare its instructions with the observed behavior. |
-| bugfix | A broken contract or reported failure | Reproduce the smallest failure and a neighboring successful case. |
+| [state-machine](../../auto-maintain-state-machine-mode/SKILL.md) | Flags, retries, cancellation or overlapping events | Identify the state owner and guards. Trace whether late completion after cancellation can restore a stale result. |
+| [performance](../../auto-maintain-performance-mode/SKILL.md) | Startup, repeated work, large inputs or latency-sensitive interactions | Choose a representative workload, measure variation with correct results, then profile the limiting operation separately. |
+| [reliability](../../auto-maintain-reliability-mode/SKILL.md) | Interrupted writes, reconnects or resource ownership | In an owned fixture, compare retry after interruption with uninterrupted completion. Count durable effects and surviving resources. |
+| [architecture](../../auto-maintain-architecture-mode/SKILL.md) | Multiple owners or high change impact | Trace one change through callers and writers. Which dependency or ownership boundary forces unrelated edits? |
+| [simplify](../../auto-maintain-simplify-mode/SKILL.md) | Repeated rules, wrappers or obsolete paths | Find the smallest removable concept and trace indirect users before recommending deletion. |
+| [testing](../../auto-maintain-testing-mode/SKILL.md) | A critical contract with weak assertions | Trace a real producer and consumer. Which incorrect result could still pass? |
+| [dependencies](../../auto-maintain-dependencies-mode/SKILL.md) | A package with unclear use or a blocked build | Map direct and generated consumers and check a clean install path. |
+| [dx](../../auto-maintain-dx-mode/SKILL.md) | Repeated setup, build or diagnosis friction | Replay a contributor task from a clean checkout and locate the avoidable step. |
+| [docs](../../auto-maintain-docs-mode/SKILL.md) | Unclear or changed user workflow | Execute a documented procedure and compare its instructions with the observed behavior. |
+| [bugfix](../../auto-maintain-bugfix-mode/SKILL.md) | A broken contract or reported failure | Reproduce the smallest failure and a neighboring successful case. |
 
-Choose questions with enough impact and evidence to justify the time. Consider neglected areas or different perspectives on the same problem. If access, fixtures or time limit the work, record the gap. No fixed count of modes or PRs is required.
+## Resolve overlaps
 
-## Run read-only investigations
+- A canceled job appears as complete. Choose `state-machine` for an invalid transition, `reliability` for duplicate effects after restart, or `bugfix` for an incorrect status label. Use the same visible symptom to assess both revisions.
+- A setup command fails. Use `docs` for incorrect instructions, `dx` for a broken project command, or `dependencies` for a demonstrated package incompatibility.
 
-1. Record a [planned opportunity](run-tools.md#opportunities-and-coverage) for each selected question with its signal, scope and revision. Include ratings when they help compare options.
-2. Weigh the question against [time already spent](run-tools.md#discovery-time). The [worker commands](execution.md#worker-lifecycle) record each investigation interval. Dispatch a fresh Herdr VM investigator with a [role brief](worker-protocol.md#compose-the-brief), confirmed revision, private scratch and explicit stop time. Overlap independent work on separate VMs or disjoint checkouts with separate leases. Keep competing loads away from measurements.
-3. Ask for concrete observations, evidence locations, limits and a proposed next action. Choose a method that can distinguish the suspected problem from other explanations. For example, replay a transition on the actual implementation or measure workload variation before optimizing.
-4. Review reports and preserve portable evidence. Record coverage when an investigation finds no worthwhile change. Distinguish that outcome from failed setup or incomplete measurement. Confirm each investigation's exit and `discovery_end` even on failure.
+Keep necessary tests, documentation, and caller updates with the original change when in scope. Queue independent findings. No scenario requires running all the listed modes.
 
-## Select again after each cycle
+If fixes cluster in one module or successive implementations fail, reconsider the shared assumption. Consider `architecture` for split ownership, `simplify` for duplicated decisions and `state-machine` for ordering problems. Stay with the current mode when it still explains the evidence.
 
-- Deduplicate findings by root cause. Reclassify work when evidence changes. Choose the specialist for each assignment independently of the item's classification.
-- Compare the next actionable change with the highest-value unexamined risk. Add fresh questions when evidence points to a new area, a mode remains neglected or recent work keeps returning to one subsystem. Keep ordinary bugs in the pool while exploring. Reopen completed questions only with changed evidence, assumptions or code.
-- Follow the [leader's priorities](../SKILL.md#select-the-next-cycle). A serious stack regression suspends unrelated dispatch. Record it alongside the review decision, including when blocked. Reassess deferred work after addressing urgent risks.
-- Record the selection and material tradeoffs. A planned question authorizes investigation only. Before implementation confirm the opportunity, current baseline, acceptance criteria and enough time for safe delivery.
-- At wrap-up save the most useful evidence, coverage by area and mode, remaining risks and deferred questions with their prerequisites. Review these on the next run. Prior coverage helps avoid repetition and expires as the relevant code or assumptions change.
+## Investigate
+
+Record the [question and revision](run-tools.md#opportunities-and-coverage). Give a [read-only investigator](worker-protocol.md) enough context to distinguish competing explanations. Separate competing workloads when measuring. Close a supported negative result as `no_change`. Mark an incomplete investigation as blocked or deferred and record what would let it proceed.
+
+Return to [cycle selection](../SKILL.md#select-the-next-cycle) with the observations. Group findings by cause and recheck any affected assumptions after the tip changes.

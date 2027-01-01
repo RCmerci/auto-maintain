@@ -122,8 +122,7 @@ class Operations(Sandbox):
         for bad in ("0h", "-5m", "1hrubbish", "1.5m"):
             self.ops("clock", duration=bad, ok=False)
         clock = self.ops("clock", duration="1h30m", started_at="2026-01-01T00:00:00Z")
-        self.assertEqual(clock["wrap_up"], "2026-01-01T01:21:00+00:00")
-        self.assertEqual(self.ops("clock", duration="12h")["reserve_seconds"], 1800)
+        self.assertEqual(clock["deadline"], "2026-01-01T01:30:00+00:00")
         self.fake(
             "gh",
             """

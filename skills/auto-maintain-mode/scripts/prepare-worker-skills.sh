@@ -46,4 +46,13 @@ test -z "$extras" || fail "Unexpected skill files in $workspace"
 for skill in skills/auto-maintain-*-mode skills/before-after; do
     test -r "$skill/SKILL.md" || fail "Missing $skill/SKILL.md"
 done
+guard="$run_dir/tools/worker-guard.js"
+if ! test -e extensions && ! test -L extensions; then
+    mkdir extensions
+    ln -s "$guard" extensions/worker-guard.js
+fi
+test -d extensions && ! test -L extensions &&
+    test "$(ls -A extensions)" = worker-guard.js &&
+    test "$(readlink extensions/worker-guard.js)" = "$guard" ||
+    fail "Unexpected worker extension in $workspace"
 printf '%s\n' "$workspace"

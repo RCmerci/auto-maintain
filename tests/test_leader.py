@@ -78,12 +78,62 @@ class LeaderTest(unittest.TestCase):
                     self.assertIn(error, result.stderr)
 
     def opportunity(self, key, item, mode, area, priority, status, **kwargs):
+        if status == "candidate":
+            kwargs.setdefault("change_kind", "bugfix" if mode == "bugfix" else "maintenance")
         self.record(key, "opportunity", item=item, mode=mode, area=area,
                     priority=priority, status=status, revision=kwargs.pop("revision", BASE),
                     evidence=kwargs.pop("evidence", "report/" + key), **kwargs)
 
     def plan(self):
         return json.loads(self.call("plan", self.run))
+
+    def test_change_scope_uses_evidence_and_requires_explicit_feature_request(self):
+        fields = dict(item="query", area="search", mode="bugfix", priority="normal",
+                      status="candidate", revision=BASE, evidence="reproduction")
+        for extra in ({}, dict(change_kind="invalid"), dict(change_kind="feature", request="missing"),
+                      dict(change_kind="feature", request="initial", requested_behavior="Add fuzzy search")):
+            self.record("invalid", "opportunity", success=False, **fields, **extra)
+        self.record("extension", "opportunity", **fields, change_kind="contract-extension")
+        self.record("request", "steer", prompt="Add fuzzy search to query.")
+        self.record("feature", "opportunity", **fields, change_kind="feature", request="request",
+                    requested_behavior="Add fuzzy search")
+
+    def test_adjacent_fixes_prompt_a_local_mode_review(self):
+        for cycle, parent, head, branch in (("01", BASE, HEAD, "main"),
+                                            ("02", HEAD, "d"*40, "auto-maintain/demo/01")):
+            self.opportunity("idea"+cycle, "item"+cycle, "bugfix", "search", "normal", "candidate",
+                             cycle=cycle, revision=parent)
+            self.verify_item("item"+cycle, cycle, "proof"+cycle, baseline=parent, parent=parent)
+            self.publish("pr"+cycle, cycle=cycle, number=int(cycle)+6, base=branch,
+                         parent=parent, head=head, tree=TREE)
+        self.assertEqual(self.plan()["mode_reviews"], [
+            dict(area="search", reason="adjacent_bugfixes", cycles=["01", "02"])
+        ])
+        self.opportunity("again", "another", "bugfix", "search", "normal", "candidate",
+                         cycle="03", revision="d"*40)
+        self.opportunity("switch", "another", "simplify", "search", "normal", "candidate",
+                         cycle="03", revision="d"*40)
+        self.assertEqual(self.plan()["queue"][-1]["mode"], "simplify")
+
+    def test_multiple_failures_in_a_single_freeze_count_once(self):
+        self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
+        for cycle in ("01", "02"):
+            self.assign("query", cycle)
+            for attempt in ("first", "second"):
+                self.record(attempt + cycle, "result", cycle=cycle, case="primary", task="observer" + cycle,
+                            parent=BASE, tree=TREE, build="app-1", verdict="fail", evidence="stale output")
+            if cycle == "01":
+                self.assertEqual(self.plan()["mode_reviews"], [])
+        self.assertEqual(self.plan()["mode_reviews"][0]["cycles"], ["01", "02"])
+
+    def test_rejected_freezes_require_new_cycle_but_leave_mode_to_leader(self):
+        self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
+        for cycle in ("01", "02"):
+            self.assign("query", cycle)
+            self.record("reject"+cycle, "candidate_rejected", cycle=cycle, tree=TREE, evidence="manual regression")
+            self.verify_item("query", cycle, assigned=True, success=False)
+        self.assertEqual(self.plan()["mode_reviews"][0]["item"], "query")
+        self.assign("query", "03")
 
     def test_steering_survives_progress_checks_and_is_consumed_once(self):
         self.opportunity("idea", "query", "bugfix", "search", "normal", "candidate")
@@ -447,9 +497,7 @@ class LeaderTest(unittest.TestCase):
             self.record(key, "discovery_start", mode=mode, at=stamp(start))
             self.record(key+"-end", "discovery_end", start=key, at=stamp(end))
         budget = self.plan()["budget"]
-        self.assertEqual(budget["allocated_seconds"], 720)
         self.assertEqual(budget["used_seconds"], 660)
-        self.assertEqual(budget["remaining_seconds"], 60)
         self.assertEqual(budget["mode_seconds"]["performance"], 420)
         self.assertEqual(budget["last_end"], "2026-01-01T11:14:00+00:00")
         self.record("twice", "discovery_end", start="x", at=stamp(9), success=False)
@@ -457,7 +505,6 @@ class LeaderTest(unittest.TestCase):
         self.record("reverse", "discovery_end", start="open", at=stamp(17), success=False)
         self.assertEqual(self.plan()["budget"]["active"], ["open"])
         self.record("done", "discovery_end", start="open", at=stamp(23))
-        self.assertEqual(self.plan()["budget"]["remaining_seconds"], 0)
         self.assertEqual(self.plan()["budget"]["used_seconds"], 840)
 
     def test_late_close_records_exit_without_extending_discovery_budget(self):
@@ -476,8 +523,11 @@ class LeaderTest(unittest.TestCase):
         cache, tap = self.plan()["queue"]
         self.assertEqual((cache["item"], cache["mode"], cache["area"]), ("cache", "reliability", "sync"))
         self.assertEqual((tap["priority"], tap["impact"]), ("critical", "high"))
-        self.opportunity("invalid", "tap", "bugfix", "editor", "normal", "candidate",
-                         cost="free", success=False)
+        self.record("plan", "opportunity", item="logs", mode="dx", area="build", status="planned",
+                    revision=BASE, evidence="Build diagnostics are truncated")
+        self.record("found", "opportunity", item="logs", mode="dx", area="build", status="candidate",
+                    change_kind="maintenance", revision=BASE, evidence="Build log", cost="one local build")
+        self.assertEqual(self.plan()["queue"][-1]["cost"], "one local build")
 
     def test_cycle_notes_survive_replay_and_closeout(self):
         note = dict(title="Verification", lines=["Replayed #123", "No stale results"])
@@ -543,10 +593,11 @@ class LeaderTest(unittest.TestCase):
         for key, mode, priority, status, proof in [
             ("unknown", "speed", "normal", "candidate", "trace"),
             ("empty", "performance", "explore", "no_change", ""),
-            ("guess", "performance", "critical", "planned", "guess"),
+            ("bad-priority", "performance", "unknown", "planned", "trace"),
         ]:
             self.opportunity(key, "query", mode, "search", priority, status, evidence=proof,
                              success=False)
+        self.opportunity("urgent", "query", "performance", "search", "critical", "planned")
         self.assertEqual(self.plan()["modes"]["performance"], "unexplored")
 
     def stack_fixture(self, kind="recordings"):
@@ -562,7 +613,7 @@ if args[:2] == ["pr", "view"]:
     print(json.dumps(fixture["pr" + args[2]]))
 else:
     assert args[0] == "api"
-    endpoint = next(a for a in args if a.startswith("repos/"))
+    endpoint = next(a for a in args if a.startswith("repos/") or a == "user")
     if endpoint == "repos/a/b/pulls/7":
         assert "Accept: application/vnd.github.html+json" in args
     print(json.dumps(fixture[endpoint]))
@@ -570,7 +621,7 @@ else:
         pr = dict(number=7, baseRefName="main", baseRefOid=BASE, headRefName="auto-maintain/demo/01",
                   headRefOid=HEAD, state="OPEN", isDraft=False, isCrossRepository=False,
                   mergeable="MERGEABLE", statusCheckRollup=[{"conclusion":"SUCCESS"}])
-        fixture = {"pr7":pr, "repos/a/b":{"id":42},
+        fixture = {"user":dict(login="p",id=1234),"pr7":pr, "repos/a/b":{"id":42},
                    "repos/a/b/git/ref/heads/main":{"object":{"sha":BASE}},
                    "repos/a/b/git/commits/"+HEAD:{"tree":{"sha":TREE},"parents":[{"sha":BASE}]},
                    "repos/a/b/pulls/7/comments":[[]], "repos/a/b/issues/7/comments":[[]],
@@ -861,6 +912,7 @@ else:
         view = json.loads(self.call("progress", self.run))
         self.assertIn("phase", view["timestamps"])
         self.assertEqual(view["clock"]["remaining_seconds"], 0)
+        self.assertEqual(self.plan()["clock"]["deadline"], view["clock"]["deadline"])
         self.assertEqual((self.run / "run.json").read_bytes(), before)
 
     def test_incomplete_result_cannot_be_replaced_by_an_unrelated_tree(self):
@@ -1169,7 +1221,7 @@ else:
             repo_id=42,
             run_id="demo",
             actions=["commit"],
-            committer="Approved User",
+            committer="p",
             destination="github.com/a/b",
             evidence="approved",
         )
@@ -1216,7 +1268,7 @@ else:
             f'<h3>Comparison</h3><a href="{links["comparison_urls"]["primary"]}">Watch</a>'
         )
         self.record("approval", "authorization", actor="p", location="vm", repo_id=42,
-                    run_id="demo", actions=["commit"], committer="Approved User",
+                    run_id="demo", actions=["commit"], committer="p",
                     destination="github.com/a/b", evidence="approved")
         self.prepare_pr("02", HEAD)
         request = dict(actor="p", location="vm", authorization="approval",

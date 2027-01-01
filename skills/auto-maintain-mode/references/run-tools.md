@@ -43,7 +43,7 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `discovery_start`, `discovery_end` | [Discovery intervals](#discovery-time) |
 | `task`, `observation`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
 | `evidence`, `finding` | Parent, candidate, index, verified tree, artifacts, replay paths and hashes, affected PRs, diagnosis and remaining risk |
-| `opportunity` | [Investigation or candidate](#opportunities-and-coverage) with a stable item ID, mode, area, priority and evidence |
+| `opportunity` | [Investigation or candidate](#opportunities-and-coverage) with a stable item ID, mode, area and evidence |
 | `checklist`, `freeze`, `result`, `resolution` | Assigned cases, independent evidence and explicit responses to negative findings |
 | `verification` | [Accepted evidence](#independent-verification) for one candidate |
 | `pr` | Numeric `number`, target branch `base`, full `parent`, `head` and `tree` IDs. Use the exact cycle suffix, including leading zeros. Include the complete `comparison_urls` map keyed by case for visual evidence. |
@@ -67,7 +67,7 @@ These commands use the same journal lock, validation and idempotent append as `r
 
 - `"$leader" record-result "$run" 02 cancel 02-result < observed.json` takes the case name and a stable event key. Supply the verifier's actual `task`, `parent` and tested `tree` along with the build, verdict, evidence and any required platform, fixture and artifacts. The journal checks those three identities against the assigned case and frozen candidate. Only `kind`, `cycle` and `case` come from the command. A later observation needs a new key.
 - `"$leader" record-receipt "$run" < receipt.json` records the reviewed [publication response](publication.md#one-operation) under the intent key with a `-receipt` suffix. Use the exact response on retry.
-- After explicit approval, `"$leader" record-pr "$run" 02` advances the stack using the verified creation and latest edit receipts. Recording the receipt alone never advances the stack.
+- After explicit approval, `"$leader" record-pr "$run" 02` advances the stack using the confirmed creation and latest edit receipts or the [repair push receipt](publication.md#append-a-review-repair). Recording the receipt alone never advances the stack.
 - [Worker status and release](execution.md#worker-lifecycle) derive the worker binding from its task key.
 
 ## Metrics
@@ -84,7 +84,7 @@ For each `steer <prompt>` message, record one event under a stable key such as `
 {"kind":"steer","cycle":"01","prompt":"Fix the stale results shown after canceling a search."}
 ```
 
-`plan.pending_steers` lists the key, receipt cycle and prompt in arrival order, including after recovery. Check it before choosing from `plan.queue`. Reading the plan leaves both lists intact. A request changes selection only once and grants no coverage. Use the ordinary opportunity status and priority for the underlying work.
+`plan.pending_steers` lists the key, receipt cycle and prompt in arrival order, including after recovery. Check it before choosing from `plan.queue`. Reading the plan leaves both lists intact. A request changes selection only once and grants no coverage. Track the underlying work as an opportunity.
 
 At dispatch, link the chosen pending key to the eligible, current-revision opportunity in the selection event. Reconcile this event with live tasks on recovery before retrying dispatch.
 
@@ -110,14 +110,29 @@ The worker commands record an interval for each investigator automatically. Neve
 {"kind":"discovery_end","cycle":"01","start":"01-reader-clock","at":"2027-01-01T13:19:00Z"}
 ```
 
-Use `plan.budget` for planning. The suggested `allocated_seconds` is one fifth of the original run. It does not limit dispatch. `used_seconds` counts overlapping intervals once. `mode_seconds` merges overlaps within each mode, so its sum can exceed elapsed discovery time. Count time up to the deadline. Record actual exits even if cleanup finishes later. On recovery, reconcile `active` keys with the worker inventory and transcripts before resuming. Use `last_end`, `remaining_seconds` and `overrun_seconds` to plan the next investigation. Allow time to verify and clean up.
+Use `plan.clock.remaining_seconds` for the remaining run time and `plan.budget.used_seconds` to see elapsed discovery time, with overlapping intervals counted once through the deadline. `mode_seconds` counts each mode separately. Reconcile `active` workers on recovery and record actual exits even after expiry. Choose how much more to explore based on the remaining run time and the cost of delivery.
+
+## Change scope and mode review
+
+Set `change_kind` on each candidate. Explain the intended behavior in `evidence` or link to the supporting report. Choose the specialist independently.
+
+| Kind | What justifies the change |
+| --- | --- |
+| `bugfix` | A documented or previously working behavior fails. Show the violation. |
+| `contract-extension` | An existing promise implies the missing case. Explain why it applies and check compatibility with existing callers. |
+| `feature` | The user explicitly requested new behavior. Link `request` to `initial` or a steer key and quote `requested_behavior` from that instruction. Check its meaning before acting. |
+| `maintenance` | The observable behavior stays the same. |
+
+For example, restoring documented batch input fixes a bug. Applying a flag promised for every command to a missing batch case extends the contract. Inventing batch semantics needs the user's direction. Defer ambiguous scope.
+
+`plan.mode_reviews` flags consecutive published fixes in the same `area` and repeated failures of the same `item` across cycles. Use these observations to [reconsider the approach](discovery.md). They never block work or select a mode. To reject an unaccepted freeze manually, record `candidate_rejected` with its `cycle`, `tree` and `evidence`. Retry in a fresh cycle.
 
 ## Opportunities and coverage
 
 Use a new event key for every change in disposition and the same `item` for the same question. Update its mode or area when the evidence changes. An independent finding gets its own item. Supply the full inspected commit as `revision`. Example input to `run-manifest record` before dispatch:
 
 ```json
-{"kind":"opportunity","cycle":"01","item":"cancel-search","mode":"state-machine","area":"search","priority":"explore","status":"planned","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"Search completion and cancellation share the active request. Check late completion."}
+{"kind":"opportunity","cycle":"01","item":"cancel-search","mode":"state-machine","area":"search","status":"planned","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"Search completion and cancellation share the active request. Check late completion."}
 ```
 
 After investigation record the observed disposition. For timing defects, give the cause and supporting observations or references in `diagnosis`. Choose the evidence and assess its sufficiency. Use the event key `case` for this example.
@@ -125,7 +140,8 @@ After investigation record the observed disposition. For timing defects, give th
 ```json
 {
   "kind":"opportunity","cycle":"01","item":"cancel-search","mode":"state-machine","area":"search",
-  "priority":"normal","status":"candidate","impact":"high","confidence":"high","cost":"medium",
+  "change_kind":"bugfix",
+  "status":"candidate",
   "revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence":"01-reader/evidence/report.md",
   "diagnosis":{
     "evidence":"01-reader/evidence/replay.log shows stale rows only when completion follows cancellation.",
@@ -136,13 +152,13 @@ After investigation record the observed disposition. For timing defects, give th
 
 | Status | Use | Coverage earned |
 | --- | --- | --- |
-| `planned` | Bounded high-value question with a concrete signal. Use `explore`. | None |
-| `candidate` | Actionable finding with a specialist report and an implementation priority. | `investigated` |
+| `planned` | A question with a concrete signal. | None |
+| `candidate` | Actionable finding with supporting evidence. | `investigated` |
 | `no_change` | Completed investigation with a supported negative result and explicit limits. | `investigated` |
 | `blocked`, `deferred` | Missing prerequisite or insufficient time. Record the reason and resumption condition. | None |
 | `improved` | Link the accepted `verification` event key and include the evidence reference. See below. | `improved` |
 
-Use `"$leader" plan "$run"` to inspect eligible work. The queue shows the latest disposition of each item in order of first appearance. Choose based on user intent, expected impact, evidence and available resources. Priority labels are `regression`, `critical`, `explore`, `normal` and `marginal`. Optional `impact`, `confidence` and `cost` ratings take `low`, `medium` or `high`. Record the rationale when a tradeoff matters.
+`"$leader" plan "$run"` lists eligible items in order of first appearance. Set `priority` to `regression` to place a hold. Other priority labels (`critical`, `explore`, `normal`, `marginal`) are optional. Describe impact, confidence and cost in your own terms when useful. The tool does not rank the queue.
 
 - `tip` is the last recorded base or PR head. For `needs_recheck`, revalidate at the confirmed tip and record fresh evidence before selection.
 - `holds` lists regression items and blocking review tokens. Only their repairs can be queued. An unlinked blocking token pauses dispatch. A lowered priority, deferral or blockage preserves the hold. Release a regression with a verified, published improvement or a `no_change` event with `resolution` set to `disproved`, current tip `revision` and concrete `evidence`. Resolve review tokens separately. `gaps` retains blocked and deferred work.
@@ -151,10 +167,10 @@ Use `"$leader" plan "$run"` to inspect eligible work. The queue shows the latest
 
 ## Independent verification
 
-Before implementation register the decision as a `checklist`. On the first checklist set `timing_sensitive` to a boolean. For timing defects, review the [diagnosis](execution.md#timing-diagnosis) and set `confirmed_diagnosis` to the exact current candidate event key. For other work use `false` and omit the diagnosis and confirmation. Map each required case to a verifier task key. Optionally use `checks` to carry a finding's trigger, expected outcome and verification method into the briefs. Omit details already clear from the assignment. Writers see the full case list. Verifiers see their own cases. For cases added after dispatch, tell affected workers what changed. Include `requirements` for the case-specific platform, fixture and artifact names. Add cases to the current version without repeating timing fields. A replacement candidate before writer dispatch needs a fresh checklist.
+Before implementation register the decision as a `checklist`. For timing defects, review the [diagnosis](execution.md#timing-diagnosis) and set `confirmed_diagnosis` to the exact current candidate event key. For other work omit both fields. Map each required case to a verifier task key. Optionally use `checks` to carry a finding's trigger, expected outcome and verification method into the briefs. Omit details already clear from the assignment. Writers see the full case list. Verifiers see their own cases. For cases added after dispatch, tell affected workers what changed. Include `requirements` for the case-specific platform, fixture and artifact names. Add cases to the current version without repeating timing fields. A replacement candidate before writer dispatch needs a fresh checklist.
 
 ```json
-{"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","timing_sensitive":true,"confirmed_diagnosis":"case","cases":{"cancel":"02-reader"},"checks":{"cancel":"Cancel a search before its reply arrives. Replay both orders and check that stale results stay hidden."},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
+{"kind":"checklist","cycle":"02","item":"cancel-search","parent":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","confirmed_diagnosis":"case","cases":{"cancel":"02-reader"},"checks":{"cancel":"Cancel a search before its reply arrives. Replay both orders and check that stale results stay hidden."},"requirements":{"cancel":{"platform":"desktop","fixture":"clean-search","artifacts":["recording"]}}}
 ```
 
 The worker commands register each `implement` and `verify` task. After stopping writers, record the integration owner's separate `freeze` with the frozen index and [audited paths, modes and diff digest](execution.md#checkout). The current opportunity version and tree stay fixed for this checklist.
