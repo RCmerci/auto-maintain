@@ -276,7 +276,7 @@ class RunState:
                 text_field(event, "agent")
                 require(cycle not in self.verified, "Use a fresh cycle after acceptance")
             if "vm" in event:
-                for field in ("vm", "pane", "agent"):
+                for field in ("vm", "terminal", "agent"):
                     text_field(event, field)
                 claim(self.tasks, event)
                 self.tasks[key] = dict(event, status="running")

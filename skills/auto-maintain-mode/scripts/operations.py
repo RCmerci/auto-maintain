@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -21,6 +20,7 @@ from constraints import (
     oid,
     read_input,
     relative,
+    remote_machine,
     require,
     text_field,
     within,
@@ -224,7 +224,6 @@ def remote_tools(data, create):
     """Install or recheck a closed set of files without running an existing remote helper."""
     vm = text_field(data, "vm")
     directory = text_field(data, "directory")
-    require(vm.strip() == vm and not vm.startswith("-"), "Invalid SSH destination")
     files = fingerprints()
     bundle = {
         name: dict(
@@ -260,9 +259,9 @@ for name,spec in json.load(sys.stdin).items():
     out[name]=hashlib.sha256(dest.read_bytes()).hexdigest()
 print(json.dumps(out))
 """
-    command = shlex.join(["python3", "-I", "-c", bootstrap, directory, "create" if create else "check"])
+    command = ["python3", "-I", "-c", bootstrap, directory, "create" if create else "check"]
     result = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "--", vm, command],
+        ["hc", "exec", "--on", remote_machine(vm), "-i", "--", *command],
         input=json.dumps(bundle),
         text=True,
         timeout=60,

@@ -116,7 +116,7 @@ def reconcile(state, live):
     differences = [k for k, v in expected.items() if k not in live or live[k] != v]
 
     def workers(inventory):
-        return sorted((t["vm"], t["agent"], t["pane"]) for t in inventory)
+        return sorted((t["vm"], t["agent"], t["terminal"]) for t in inventory)
 
     active = [t for t in state.tasks.values() if t["status"] == "running"]
     if "workers" not in live or workers(active) != workers(live["workers"]):
@@ -146,7 +146,7 @@ def concurrency(intervals):
 
 
 def meter(root, task, path):
-    """Read only a journal-owned, content-addressed Herdr transcript."""
+    """Read only a journal-owned, content-addressed hc transcript."""
     if not path:
         return None
     name = Path(path).name

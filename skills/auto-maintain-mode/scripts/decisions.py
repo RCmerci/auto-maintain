@@ -48,7 +48,7 @@ def claim(tasks, event):
         require(not leases.intersection(other.get("leases", [])), "Resource in use")
         if event.get("vm") != other.get("vm"):
             continue
-        for field in ("pane", "agent", "directory"):
+        for field in ("terminal", "agent", "directory"):
             if field in event:
                 require(event[field] != other.get(field), f"Worker {field} still in use")
         for name in other.get("paths", []):

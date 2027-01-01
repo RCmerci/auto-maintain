@@ -31,7 +31,6 @@ class Sandbox(unittest.TestCase):
         self.env = dict(
             PATH=f"{self.bin}:{os.environ['PATH']}",
             HOME=str(self.root),
-            HERDR_ENV="1",
             GIT_CONFIG_NOSYSTEM="1",
             GIT_ALLOW_PROTOCOL="file",
             GIT_AUTHOR_NAME="Test",
@@ -312,15 +311,15 @@ class Verification(Sandbox):
 
     def test_deploy_with_private_verifiable_bundle(self):
         self.fake(
-            "ssh",
+            "hc",
             """
 import subprocess
-assert args[:4]==["-o","BatchMode=yes","--","user@vm"]
-sys.exit(subprocess.call(["sh","-c",args[4]]))
+assert args[:5]==["exec","--on","vm1","-i","--"]
+sys.exit(subprocess.call(args[5:]))
 """,
         )
         folder = self.root / "remote tools"
-        args = dict(vm="user@vm", directory=str(folder))
+        args = dict(vm="vm1", directory=str(folder))
         result = self.cli("operations", "deploy", data=args)
         self.assertEqual(result["files"]["vm.py"], sha((TOOLS / "vm.py").read_bytes()))
         self.assertTrue(os.access(folder / "vm.py", os.X_OK))

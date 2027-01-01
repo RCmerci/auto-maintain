@@ -41,7 +41,7 @@ Use a unique event key containing letters, digits, hyphens or underscores. Recor
 | `steer` | [User request](#steering) for consideration during the run |
 | `note` | [Operational cycle notes](#cycle-notes) |
 | `discovery_start`, `discovery_end` | [Discovery intervals](#discovery-time) |
-| `task`, `observation`, `resource` | Task identity, VM, pane, process, private paths, last consumer and release status |
+| `task`, `observation`, `resource` | Task identity, VM, terminal address, process, private paths, last consumer and release status |
 | `evidence`, `finding` | Parent, candidate, index, verified tree, artifacts, replay paths and hashes, affected PRs, diagnosis and remaining risk |
 | `opportunity` | [Investigation or candidate](#opportunities-and-coverage) with a stable item ID, mode, area and evidence |
 | `checklist`, `freeze`, `result`, `resolution` | Assigned cases, independent evidence and explicit responses to negative findings |
@@ -197,7 +197,7 @@ The verifier runs the [before-after renderer](../../before-after/SKILL.md#auto-m
 
 Only a reviewed prose-only diff may replace `app_checks` with `"prose_only":["README.md","docs/setup.rst"]`. List every changed path relative to the repository root. The leader reads the Git diff between the recorded parent and candidate tree, including deletions and both sides of renames. It accepts only regular, non-executable `.md` and `.rst` paths. Check the content manually. Run the app checks for executable examples, generated inputs or any change that affects the app, even inside a document.
 
-Use the verified VM and absolute checkout path from the run inventory. Keep these command arguments separate from worker reports. Only Git path and mode metadata leaves the VM. For a local Git checkout containing both objects, omit `--prose-vm`. A missing object or mismatched path list blocks the exemption.
+Use the verified `hc` machine name and absolute checkout path from the run inventory. The leader runs Git on that machine with `hc exec`. Keep these command arguments separate from worker reports. Only Git path and mode metadata leaves the VM. For a local Git checkout containing both objects, omit `--prose-vm`. A missing object or mismatched path list blocks the exemption.
 
 ```sh
 "$leader" run-manifest record "$run" 03-proof --prose-vm "$vm" --prose-repo "$checkout" < prose-proof.json
@@ -315,7 +315,7 @@ Read the saved entry by key under `events`. Record the operational summary befor
 ```
 
 - Progress is local and read-only. It includes lifecycle times, holds and affected PRs, current proof keys, historical coverage, open obligations, unpublished stages, next inspection targets and the last saved stack observation. A later journal event marks the snapshot stale. Always check the timestamp.
-- Supply live `run_id`, `repo_id`, `head`, `upstream`, `lock_owner`, `last_event`, `dirty`, the active branch-to-SHA map `refs` and a `workers` list of objects with `vm`, `agent` and `pane`. Use the live target SHA for `upstream`. If it differs from the baseline, check that the recorded assessment still covers it. Reconcile differences and uncertain writes against the actual checkout, transcript and service readbacks. Verify VM tools separately.
+- Supply live `run_id`, `repo_id`, `head`, `upstream`, `lock_owner`, `last_event`, `dirty`, the active branch-to-SHA map `refs` and a `workers` list of objects with `vm`, `agent` and `terminal`. Match each worker's machine name, terminal name and full address against `hc ls --json`. For example, use `{"vm":"vm1","agent":"reader01","terminal":"vm1/t3"}`. Use the live target SHA for `upstream`. If it differs from the baseline, check that the recorded assessment still covers it. Reconcile differences and uncertain writes against the actual checkout, transcript and service readbacks. Verify VM tools separately.
 - Compare the final saved target SHA with the tested baseline. If they differ, run [`operations.py upstream`](execution.md#checkout) against the final tip or reuse a comparison for those exact revisions. Check for conflicts and shared dependencies. Run relevant checks for affected behavior. Report the revisions, merge result, tests run and residual risk. If the latest target is unavailable or changes again, state which revision you checked and what remains unknown.
 - Review the final saved `stack.prs` once. For each observed head, compare `check_status`, raw `checks`, `required` and `missing_checks`. Inspect failure details as needed. Report confirmed failures separately from checks still pending, missing, canceled or otherwise inconclusive. Attribute a delay to runner capacity only with supporting evidence such as a job annotation. Give the affected PR, check and remaining risk. A successful `finish` exit says nothing about CI success.
 - Check the saved branch order, comparison links, pending requests, gaps and any missing or stale observations. An outstanding worker, open discovery interval or uncertain operation prevents a release record. Inspect the final checkout and [unlock](execution.md#checkout) only when reconciled. The leader reports the stop reason and remaining risks.

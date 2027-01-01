@@ -50,13 +50,13 @@ The leader chooses roles, write scope, tasks, machines, consumers and leases. Se
 
 | ID | Command or event | Fact or constraint |
 | --- | --- | --- |
-| C01 | `worker start` | Serialized capacity check and launch via Herdr's helper |
+| C01 | `worker start` | Serialized capacity check and `hc run` launch, up to four live terminals per VM |
 | C02 | `vm.py scratch-manager create` | Owned work and separate retained evidence |
-| C03 | `worker start` | Remote shell, workspace, pane, agent and task binding |
+| C03 | `worker start` | VM, workspace, `hc` terminal address, agent name and task binding |
 | C04 | `worker brief` | Role, specialist, hard stop, write and capture permissions |
 | C05 | `worker start` | Exclusive resource and overlapping write checks |
 | C06 | `worker status` | Bound session status and private transcript |
-| C07 | `close-task` | Idle check, exit, disappearance and returned shell |
+| C07 | `close-task` | Idle check, verified exit and removal of the finished terminal |
 | C08 | `record-release`, `reconcile` | Exit, release receipt and outstanding cleanup |
 | C09 | `scratch-manager clone` | Private no-checkout clone at the expected parent |
 | C10 | `scratch-manager seed` | Independent copy of verified input bytes and modes |

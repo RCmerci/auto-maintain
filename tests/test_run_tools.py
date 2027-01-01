@@ -62,7 +62,7 @@ class RunTools(Sandbox):
 
     def test_metrics_count_overlaps_once_and_unknown_usage_separately(self):
         for key in ("a", "b"):
-            self.record(key, "task", phase="baseline", vm="vm", agent=key, pane=key)
+            self.record(key, "task", phase="baseline", vm="vm", agent=key, terminal=key)
         text = "↑10k ↓1k R1M CH99%\n↑15k ↓2.5k R2M CH99%"
         path = self.run / ("a-" + sha(text.encode()) + ".txt")
         path.write_text(text)

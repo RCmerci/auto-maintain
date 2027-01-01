@@ -1,14 +1,10 @@
-"""Run one explicit Herdr assignment and reconcile its owned session."""
+"""Run one explicit hc assignment and reconcile its owned session."""
 
 import base64
+import fcntl
 import json
-import os
 import re
-import shlex
 import subprocess
-import sys
-import time
-import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,6 +15,7 @@ from constraints import (
     instant,
     label,
     relative,
+    remote_machine,
     require,
     text_field,
 )
@@ -165,36 +162,45 @@ def brief(state, spec):
     return "\n".join(lines)
 
 
-def herdr(vm, *args, output=True):
+def hc(*args):
+    try:
+        result = subprocess.check_output(["hc", "--json", *args], text=True, timeout=30)
+    except subprocess.SubprocessError:
+        raise SystemExit(f"hc {args[0]} failed. Inspect the terminal and journal before retrying") from None
+    return json.loads(result)
+
+
+def inventory(required):
+    listing = hc("ls")
+    machines = {m["name"]: [] for m in listing["machines"] if m["state"] == "connected"}
+    require(required <= machines.keys(), "Connect the verified hc machine")
+    for terminal in listing["terminals"]:
+        vm, sep, _ = terminal["address"].partition("/")
+        if sep and vm in machines:
+            machines[vm].append(terminal)
+    return machines
+
+
+def live_worker(task, machines):
+    terminal = next((t for t in machines[task["vm"]] if t["address"] == task["terminal"]), None)
     require(
-        os.environ.get("HERDR_ENV") == "1" and vm.lower() not in ("local", "localhost"),
-        "Use a verified Herdr VM",
+        terminal and terminal.get("name") == task["agent"] and terminal["cwd"] == task["workspace"]
+        and terminal["state"] == "live" and terminal.get("agent") == "pi" and terminal.get("status"),
+        "Reconcile live worker " + task["agent"],
     )
-    result = subprocess.check_output(["herdr", "--machine", vm, *args], text=True, timeout=30)
-    return json.loads(result)["result"] if output else result
+    return terminal["status"]
 
 
-def inventory(vm, name):
-    return find_agent(herdr(vm, "agent", "list")["agents"], name)
-
-
-def find_agent(agents, name):
-    matches = [a for a in agents if a["name"] == name]
-    require(len(matches) <= 1, "Ambiguous worker identity")
-    return matches[0] if matches else None
-
-
-def shell(vm, pane, workspace):
-    proc = herdr(vm, "pane", "process-info", "--pane", pane)["process_info"]["foreground_processes"]
-    require(
-        len(proc) == 1 and proc[0]["name"] in ("bash", "zsh", "sh", "fish") and proc[0]["cwd"] == workspace,
-        "Expected only the verified remote shell",
+def worker_absent(task):
+    return all(
+        t.get("name") != task["agent"] and t["address"] != task["terminal"]
+        for t in inventory({task["vm"]})[task["vm"]]
     )
 
 
 def start(state, spec, record, root):
     prompt = brief(state, spec)
-    key, vm, name = map(label, (spec["task"], spec["vm"], spec["agent"]))
+    key, vm, name = label(spec["task"]), remote_machine(spec["vm"]), label(spec["agent"])
     cycle = spec["cycle"]
     require(
         key not in state.events and key + "-intent" not in state.events,
@@ -269,50 +275,36 @@ def start(state, spec, record, root):
     for owner in task.get("uses", []):
         require(state.tasks[owner]["status"] != "released", "Referenced work directory has been released")
     claim(state.tasks, task)
-    helper = Path(spec["helper"])
-    require(
-        helper.is_absolute() and helper.is_file() and file_digest(helper) == spec["helper_sha256"],
-        "Use the verified Herdr helper path and digest",
-    )
-    args = [sys.executable, str(helper), vm]
-    require(
-        json.loads(subprocess.check_output(args, timeout=30))["available"] > 0 and not inventory(vm, name),
-        "Worker exists or VM is full",
-    )
-    record(key + "-intent", dict(kind="intent", cycle=cycle, action="start", task=key, agent=name, vm=vm))
-    pane = herdr(
-        vm,
-        "tab",
-        "create",
-        "--workspace",
-        spec["workspace_id"],
-        "--cwd",
-        spec["workspace"],
-        "--label",
-        key,
-        "--no-focus",
-    )["root_pane"]["pane_id"]
-    record(key, dict(task, kind="task", pane=pane, brief_sha256=digest(prompt.encode())))
-    (root / (key + ".brief")).write_text(prompt)
-    shell(vm, pane, spec["workspace"])
+    require(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name), "Invalid hc terminal name")
     token = base64.b64encode(canonical(policy(state, spec))).decode("ascii")
     guard = file_digest(Path(__file__).with_name("worker-guard.js"))
     marker = "am-" + digest((token + guard).encode())[:20]
-    herdr(vm, "pane", "run", pane, "export AM_WORKER_POLICY=" + token, output=False)
-    require(datetime.now(timezone.utc) < deadline, "Assignment expired before start")
-    require(file_digest(helper) == spec["helper_sha256"], "Herdr helper changed")
-    subprocess.run([*args, "--start", name, "pi", pane], check=True, timeout=45, stdout=subprocess.PIPE)
-    for _ in range(20):
-        agent = inventory(vm, name)
-        if agent:
-            require(agent.get("pane_id") == pane, "Worker started in another pane")
-            screen = herdr(vm, "agent", "read", name, "--source", "visible", output=False)
-            if marker in screen:
-                break
-            require(not re.search(r"am-[0-9a-f]{20}", screen), "Wrong worker guard")
-        time.sleep(0.5)
-    else:
-        raise SystemExit("Unconfirmed worker guard startup")
+    with open(__file__, "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        terminals = inventory({vm})[vm]
+        require(
+            len(terminals) < 4 and all(t.get("name") != name for t in terminals),
+            "Worker exists or VM is full",
+        )
+        require(datetime.now(timezone.utc) < deadline, "Assignment expired before start")
+        record(key + "-intent", dict(kind="intent", cycle=cycle, action="start", task=key, agent=name, vm=vm))
+        (root / (key + ".brief")).write_text(prompt)
+        launch = hc(
+            "run", "--bg", "--on", vm, "--name", name, "--cwd", spec["workspace"],
+            "--no-notify", "--outlive-parent", "--", "env", "AM_WORKER_POLICY=" + token, "pi", "--no-session",
+        )
+        terminal = launch["address"]
+        require(
+            re.fullmatch(re.escape(vm) + r"/t[a-z0-9]+", terminal) and launch["name"] == name,
+            "Unexpected hc terminal",
+        )
+        task["terminal"] = terminal
+        record(key, dict(task, kind="task", brief_sha256=digest(prompt.encode())))
+    ready = hc("wait", terminal, "--timeout", "20")
+    require(ready["reason"] == "status" and ready["status"] == "idle", "Check pi startup")
+    require(live_worker(task, inventory({vm})) == "idle", "Expected idle pi worker")
+    screen = hc("read", terminal, "--lines", "0")["text"]
+    require(marker in screen, "Unconfirmed worker guard startup")
     require(datetime.now(timezone.utc) < deadline, "Assignment expired before prompt")
     if spec["phase"] == "investigate":
         record(
@@ -324,9 +316,10 @@ def start(state, spec, record, root):
                 at=datetime.now(timezone.utc).isoformat(),
             ),
         )
-    herdr(vm, "agent", "prompt", name, prompt, output=False)
-    record(key + "-sent", dict(kind="receipt", cycle=cycle, intent=key + "-intent", evidence="prompt sent"))
-    return dict(task=key, agent=name, pane=pane)
+    delivery = hc("send", terminal, "--if", "idle", "--", prompt)
+    require(delivery.get("started") is True, "Unconfirmed pi turn. Inspect hc read before any retry")
+    record(key + "-sent", dict(kind="receipt", cycle=cycle, intent=key + "-intent", evidence="pi started the assigned turn"))
+    return dict(task=key, agent=name, terminal=terminal)
 
 
 def consumer_exits(state, key, extra):
@@ -340,7 +333,7 @@ def consumer_exits(state, key, extra):
 def record_release(state, key, receipt, record):
     """Resume the two journal appends without ever repeating the VM operation."""
     task = state.tasks[key]
-    require(key + "-stop" not in state.pending_writes, "Reconcile pane closure first")
+    require(key + "-stop" not in state.pending_writes, "Reconcile terminal closure first")
     intent = key + "-cleanup"
     cleanup = state.events.get(intent)
     require(
@@ -358,7 +351,7 @@ def record_release(state, key, receipt, record):
         require(state.events.get(key + "-release") == resource, "Conflicting release record")
     else:
         require(task["status"] == "exited" and intent in state.pending_writes, "Reconcile worker exit first")
-        require(not inventory(task["vm"], task["agent"]), "Reconcile live worker")
+        require(worker_absent(task), "Reconcile live worker")
         record(key + "-release", resource)
     record(
         key + "-released",
@@ -367,77 +360,11 @@ def record_release(state, key, receipt, record):
     return receipt
 
 
-def terminal_width(row):
-    """Count printable cells, leaving complex terminal sequences for manual review."""
-    if not row.isprintable():
-        return None
-    return sum(
-        2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
-        for char in row
-        if not unicodedata.combining(char)
-    )
-
-
-def transcript_lines(text):
-    """Split a Herdr read into rows, ignoring one trailing command newline."""
-    return text.removesuffix("\n").split("\n")
-
-
-def scrollback_thumb_redrawn(before, after, width):
-    """Verify scrollback differs only in scrollbar thumb cells across full-width tracks."""
-    if any(terminal_width(row) != width for row in before + after):
-        return False
-    if any(old[:-1] != new[:-1] for old, new in zip(before, after)):
-        return False
-    return all({row[-1] for row in rows} == {"│", "┃"} for rows in (before, after))
-
-
-def decorated_to_plain(decorated, plain, width):
-    """Verify decorated rows are plain text padded to a complete thin-then-thick scrollbar."""
-    if len(decorated) != len(plain) or len(decorated) < 10:
-        return False
-    if decorated[-6:] != plain[-6:]:
-        return False
-    body, plain_body = decorated[:-6], plain[:-6]
-    if any(terminal_width(row) != width for row in body):
-        return False
-    track = "".join(row[-1] for row in body)
-    if not re.fullmatch("│{2,}┃{2,}", track):
-        return False
-    return all(old[:-1].rstrip(" ") == new for old, new in zip(body, plain_body))
-
-
-def only_scrollbar_changed(reviewed, live, vm, name):
-    """Verify scrollbar-only changes, including a redrawn decorated visible viewport."""
-    before, after = transcript_lines(reviewed), transcript_lines(live)
-    if len(before) != len(after) or len(before) < 10 or before[-6:] != after[-6:]:
-        return False
-    footer = before[-6:]
-    if footer[0] or footer[2]:
-        return False
-    if not re.fullmatch("─+", footer[1]) or footer[3] != footer[1]:
-        return False
-    width = len(footer[1])
-    visible = transcript_lines(herdr(vm, "agent", "read", name, "--source", "visible", output=False))
-    if len(visible) < 10:
-        return False
-    start = len(after) - len(visible)
-    if start < 0:
-        return False
-    before_history, after_history = before[:start], after[:start]
-    history_changed = before_history != after_history
-    if history_changed and not scrollback_thumb_redrawn(before_history, after_history, width):
-        return False
-    before_visible, after_visible = before[start:], after[start:]
-    if visible in (before_visible, after_visible):
-        if before_visible == after_visible:
-            return history_changed
-        return decorated_to_plain(before_visible, after_visible, width)
-    return (
-        before_visible == after_visible
-        and history_changed
-        and decorated_to_plain(visible, before_visible, width)
-    )
+def read_worker(task, machines):
+    status = live_worker(task, machines)
+    output = hc("read", task["terminal"], "--lines", "200")
+    report = dict(agent_status=status, complete=output["complete"], how=output["how"], why=output.get("why"))
+    return report, output["text"]
 
 
 def execute(state, action, spec, record, root):
@@ -450,8 +377,7 @@ def execute(state, action, spec, record, root):
     if set(spec) != {"task"}:
         for field in ("cycle", "vm", "agent", "directory", "workspace"):
             require(task[field] == spec[field], "Worker identity changed")
-    status, path = archive_transcript(task, key, root)
-    report = dict(agent_status=status, transcript=str(path))
+    report = archive_transcript(task, key, root)
     record(
         f"{key}-read-{len(state.events)}", dict(kind="observation", cycle=task["cycle"], task=key, **report)
     )
@@ -459,12 +385,8 @@ def execute(state, action, spec, record, root):
 
 
 def archive_transcript(task, key, root):
-    vm, name = task["vm"], task["agent"]
-    agent = inventory(vm, name)
-    require(
-        agent and agent["pane_id"] == task["pane"] and task["status"] == "running", "Reconcile live worker"
-    )
-    transcript = read_transcript(vm, name)
+    require(task["status"] == "running", "Reconcile live worker")
+    report, transcript = read_worker(task, inventory({task["vm"]}))
     sha = digest(transcript.encode())
     path = root / f"{key}-{sha}.txt"
     if path.exists():
@@ -472,18 +394,18 @@ def archive_transcript(task, key, root):
     else:
         with path.open("x") as stream:
             stream.write(transcript)
-    return agent["agent_status"], path
+    return dict(report, transcript=str(path))
 
 
 def stop_reviewed(state, key, previous, record, root):
     task = state.tasks[key]
-    vm, name, pane, cycle = task["vm"], task["agent"], task["pane"], task["cycle"]
+    name, terminal, cycle = task["agent"], task["terminal"], task["cycle"]
     require(previous.parent == root and not previous.is_symlink(), "Invalid worker archive")
-    content = previous.read_bytes()
-    require(previous == root / f"{key}-{digest(content)}.txt", "Worker archive changed")
-    status, path = archive_transcript(task, key, root)
-    require(status in ("done", "idle"), "Active or uncertain worker")
-    if previous != path and not only_scrollbar_changed(content.decode(), path.read_text(), vm, name):
+    require(previous == root / f"{key}-{file_digest(previous)}.txt", "Worker archive changed")
+    current = archive_transcript(task, key, root)
+    require(current["agent_status"] in ("done", "idle") and current["complete"], "Active or incomplete worker")
+    path = Path(current["transcript"])
+    if previous != path:
         change = dict(
             status="review_required", transcript=str(path), sha256=file_digest(path), previous=str(previous)
         )
@@ -491,15 +413,11 @@ def stop_reviewed(state, key, previous, record, root):
         raise SystemExit("Worker output changed. Review the archived change before closing")
     intent = key + "-stop"
     require(intent not in state.events, "Exit already requested. Reconcile worker state")
-    record(intent, dict(kind="intent", cycle=cycle, action="stop", task=key, agent=name, pane=pane))
-    herdr(vm, "agent", "send-keys", name, "ctrl+d", output=False)
-    for _ in range(20):
-        if not inventory(vm, name):
-            break
-        time.sleep(0.5)
-    else:
-        raise SystemExit("Reconcile exit before retrying")
-    shell(vm, pane, task["workspace"])
+    record(intent, dict(kind="intent", cycle=cycle, action="stop", task=key, agent=name, terminal=terminal))
+    hc("keys", terminal, "ctrl+d")
+    # An ordinary wait can return on idle before pi processes Ctrl+D.
+    end = hc("wait", terminal, "--output", "auto-maintain: exit pending", "--timeout", "10")
+    require(end["reason"] == "exit" and end["exit_code"] == 0, "Reconcile exit before retrying")
     if key + "-clock" in state.discovery.starts:
         record(
             key + "-end",
@@ -513,16 +431,12 @@ def stop_reviewed(state, key, previous, record, root):
     record(
         key + "-exited", dict(kind="resource", task=key, cycle=cycle, status="exited", transcript=str(path))
     )
-    herdr(vm, "pane", "close", pane, output=False)
+    require(hc("rm", terminal)["removed"] == terminal, "Reconcile terminal removal")
     record(
         key + "-closed",
-        dict(kind="receipt", cycle=cycle, intent=intent, evidence="Verified worker exit and pane closure"),
+        dict(kind="receipt", cycle=cycle, intent=intent, evidence="Verified worker exit and terminal closure"),
     )
     return dict(task=key, status="exited")
-
-
-def read_transcript(vm, name):
-    return herdr(vm, "agent", "read", name, "--source", "recent-unwrapped", "--lines", "200", output=False)
 
 
 def observe(state, selected, changes_only, deploy):
@@ -531,16 +445,17 @@ def observe(state, selected, changes_only, deploy):
     running = {key: t for key, t in tasks.items() if t["status"] == "running"}
     require(not selected or selected in running, "Select a running worker")
     machines = {task["vm"] for task in running.values()}
-    agents = {vm: herdr(vm, "agent", "list")["agents"] for vm in machines}
+    agents = inventory(machines) if running else {}
     details = {}
     if deploy and running:
         require(len(machines) == 1, "Select workers from a single verified VM")
         target = json.loads(deploy.read_text())
+        require(target["vm"] in machines, "Deployment machine differs from worker")
         remote_tools(target, False)
-        command = shlex.join([str(Path(target["directory"]) / "vm.py"), "observe"])
+        command = str(Path(target["directory"]) / "vm.py")
         details = json.loads(
             subprocess.check_output(
-                ["ssh", "-o", "BatchMode=yes", "--", target["vm"], command],
+                ["hc", "exec", "--on", target["vm"], "-i", "--", command, "observe"],
                 input=json.dumps({key: t["directory"] for key, t in running.items()}),
                 text=True,
                 timeout=30,
@@ -549,22 +464,19 @@ def observe(state, selected, changes_only, deploy):
         require(details.keys() == running.keys(), "Incomplete VM observations")
     result = {}
     for key, task in running.items():
-        vm, name = task["vm"], task["agent"]
-        agent = find_agent(agents[vm], name)
-        require(agent and agent["pane_id"] == task["pane"], "Reconcile live worker " + key)
-        text = read_transcript(vm, name)
-        status = agent["agent_status"]
+        report, text = read_worker(task, agents)
         previous = task.get("observation", {})
         unchanged = (
-            previous.get("agent_status") == status
+            all(previous.get(k) == v for k, v in report.items())
             and Path(previous.get("transcript", "")).name == key + "-" + digest(text.encode()) + ".txt"
         )
         if changes_only and unchanged and not deploy:
             continue
+        preview = "\n".join(line for line in text.splitlines() if line.strip(" ─"))
         now = datetime.now(timezone.utc)
         result[key] = dict(
-            agent_status=status,
-            tail="" if unchanged and changes_only else text[-600:],
+            **report,
+            tail="" if unchanged and changes_only else preview[-600:],
             elapsed_seconds=(now - instant(state.timing[key])).total_seconds(),
             remaining_seconds=(instant(task["deadline"]) - now).total_seconds(),
             **details.get(key, {}),
@@ -586,7 +498,10 @@ def close_task(state, key, services_empty, consumers, record, root, reviewed_sha
     exits = consumer_exits(state, key, consumers) if services_empty else None
     if task["status"] == "running":
         previous = task.get("observation")
-        require(previous and previous["agent_status"] in ("done", "idle"), "Archive and review final status")
+        require(
+            previous and previous["agent_status"] in ("done", "idle") and previous["complete"],
+            "Archive and review complete final output",
+        )
         reviewed = previous["transcript"]
         if reviewed_sha256 is not None:
             require(re.fullmatch("[a-f0-9]{64}", reviewed_sha256), "Invalid review digest")
@@ -596,7 +511,7 @@ def close_task(state, key, services_empty, consumers, record, root, reviewed_sha
             return result
     require(services_empty, "Confirm services and consumers before cleanup")
     require(
-        task["status"] == "exited" and not inventory(task["vm"], task["agent"]), "Reconcile worker exit first"
+        task["status"] == "exited" and worker_absent(task), "Reconcile worker exit first"
     )
     intent = key + "-cleanup"
     clearance = dict(

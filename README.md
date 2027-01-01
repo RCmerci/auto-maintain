@@ -48,8 +48,8 @@ The tools use only these locations. They do not migrate existing files. Reconcil
 ## Prerequisites
 
 - Use Python 3.9+ and Git on both Unix hosts. The leader needs an authenticated GitHub CLI with `gh api --paginate --slurp` support for read-only stack inspection.
-- The leader runs inside Herdr with `herdr` and `herdr-leader-mode`.
-- A verified Herdr VM runs pi workers with an isolated checkout and `poteto-mode` including its `worker.md`. The VM publisher only commits locally. The [local leader](skills/auto-maintain-mode/SKILL.md#publication-plan) privately fetches the verified commit and performs all GitHub updates with its own `gh` and active login.
+- Install herdr-core (`hc`) on the leader and worker VMs. Read `hc --skill` and check `hc machine ls` for a connected, verified VM. Use its machine name for deployment and worker assignments.
+- The VM runs pi workers with an isolated checkout and `poteto-mode` including its `worker.md`. The VM publisher only commits locally. The [local leader](skills/auto-maintain-mode/SKILL.md#publication-plan) privately fetches the verified commit and performs all GitHub updates with its own `gh` and active login.
 - Before discovery, the leader [pins the specialist skills](skills/auto-maintain-mode/SKILL.md#worker-skills) from GitHub in a separate pi workspace for each run on each VM. Resuming a run reuses the recorded commit. Check the prerequisites for the [selected mode](skills/auto-maintain-mode/references/discovery.md#select-a-mode) on the VM.
 - [Exercise the affected interface](skills/auto-maintain-mode/references/product-evidence.md#exercise-the-running-app). Use the running app for app behavior. For non-GUI work, verify the actual CLI, API, service, build or test path. For approved captures, the leader needs `gh pr create --attach` or `gh pr edit --attach` for the selected operation and `curl` for readback. [Attach media to the PR description](skills/auto-maintain-mode/references/publication.md#attachments) only. Keep captures outside all Git repositories.
 
@@ -95,4 +95,4 @@ On the VM, isolate each task's disposable work from its evidence. Use the [candi
 
 ## Test the protocols
 
-Install `uv`, FFmpeg with libx264 and ffprobe. Run `uv run --no-project skills/before-after/scripts/compare.py --help` once to cache Pillow. Run `python3 -B -m unittest discover -s tests` from the repository root. The offline tests exercise isolation, replay drift, recovery, stack inspection and local cycle notes using temporary Git repositories and local bare remotes. Test doubles stand in for GitHub, attachment downloads, SSH and Herdr. No account, active VM or external publication is required.
+Install `uv`, FFmpeg with libx264 and ffprobe. Run `uv run --no-project skills/before-after/scripts/compare.py --help` once to cache Pillow. Run `python3 -B -m unittest discover -s tests` from the repository root. The offline tests exercise isolation, replay drift, recovery, stack inspection and local cycle notes using temporary Git repositories and local bare remotes. Test doubles stand in for GitHub, attachment downloads, and `hc`. No account, active VM or external publication is required.

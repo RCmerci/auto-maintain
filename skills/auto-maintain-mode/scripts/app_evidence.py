@@ -1,13 +1,12 @@
 """Validate app observations, frozen prose scopes and rendered GitHub comparisons."""
 
 import re
-import shlex
 import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from constraints import GUI_PLATFORMS, NON_GUI_PLATFORMS, file_digest, label, parse_object, platform_key, require, text_field
+from constraints import GUI_PLATFORMS, NON_GUI_PLATFORMS, file_digest, label, parse_object, platform_key, remote_machine, require, text_field
 
 
 def verify_prose_diff(proof, repo, vm):
@@ -32,7 +31,7 @@ def verify_prose_diff(proof, repo, vm):
         "--",
     ]
     if vm:
-        cmd = ["ssh", "-o", "BatchMode=yes", "--", vm, shlex.join(cmd)]
+        cmd = ["hc", "exec", "--on", remote_machine(vm), "--", *cmd]
     records = subprocess.check_output(cmd, timeout=60).split(b"\0")
     require(records.pop() == b"" and records and len(records) % 2 == 0, "Missing frozen diff")
     paths = []

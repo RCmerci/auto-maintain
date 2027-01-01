@@ -7,60 +7,64 @@ from test_operations import BASE, TOOLS, Sandbox, sha
 class Workers(Sandbox):
     def setUp(self):
         super().setUp()
-        self.worker = self.fake(
-            "worker.py",
-            """
-assert args[0]=='vm1'
-if '--start' in args:
-    name, kind, pane=args[2:]
-    assert not (root/'active').exists()
-    (root/'active').write_text(json.dumps(dict(name=name,pane_id=pane,agent_status='idle')))
-print(json.dumps(dict(available=4)))
-""",
-        )
         self.fake(
-            "herdr",
+            "hc",
             """
-assert args[:2]==['--machine','vm1']
-op=args[2:4]
+if args[0]=='exec':
+    import subprocess
+    assert args[:5]==['exec','--on','vm1','-i','--']
+    sys.exit(subprocess.call(args[5:]))
+assert args.pop(0)=='--json'
+op=args.pop(0)
 p=root/'active'
 a=json.loads(p.read_text()) if p.exists() else None
-if op==['agent','list']: out=dict(agents=[a] if a else [])
-elif op==['tab','create']:
-    assert '--no-focus' in args
-    count=root/'panes'
-    n=int(count.read_text())+1 if count.exists() else 1
-    count.write_text(str(n))
-    out={'root_pane':{'pane_id':'p'+str(n)}}
-elif op==['pane','process-info']:
-    out={'process_info':{'foreground_processes':[{'name':'zsh','cwd':os.environ['TEST_WORKSPACE']}]}}
-elif op==['pane','run']:
+if op=='ls':
+    terminals=[dict(address='vm1/t'+str(i+10)) for i in range(int(os.getenv('BUSY','0')))]
+    if a: terminals.append(a)
+    out=dict(machines=[dict(name='vm1',state=os.getenv('VM_STATE','connected'))], terminals=terminals)
+elif op=='run':
+    assert not a and args[:4]==['--bg','--on','vm1','--name']
+    assert args[5:7]==['--cwd',os.environ['TEST_WORKSPACE']]
+    assert args[-5:-3]==['--','env'] and args[-2:]==['pi','--no-session']
+    assert args[-3].startswith('AM_WORKER_POLICY=')
     import hashlib
-    assert args[5].startswith('export AM_WORKER_POLICY=')
-    token=args[5].split('=',1)[1]
+    token=args[-3].split('=',1)[1]
     marker='am-'+hashlib.sha256((token+os.environ['GUARD_HASH']).encode()).hexdigest()[:20]
     (root/'marker').write_text(marker)
-    out={}
-elif op==['agent','prompt']:
-    assert a['name']==args[4]
-    (root/'sent').write_text(args[5])
-    out={}
-elif op==['agent','read']:
-    if args[5:]==['--source','visible']:
-        out, raw=a.get('visible',(root/'marker').read_text()), a.get('visible_raw')
+    count=root/'terminals'
+    n=int(count.read_text())+1 if count.exists() else 1
+    count.write_text(str(n))
+    out=dict(address='vm1/t'+str(n), name=args[4], cwd=args[6], state='live',agent='pi', status='idle')
+    p.write_text(json.dumps(out))
+elif op=='wait':
+    if '--output' in args:
+        assert not a
+        out=dict(reason=os.getenv("EXIT_REASON","exit"),exit_code=0)
     else:
-        assert args[5:]==['--source','recent-unwrapped','--lines','200']
-        out, raw=a.get("text","task report"), a.get('text_raw')
-    if raw: sys.stdout.write(out)
-    else: print(out)
-    sys.exit(0)
-elif op==['agent','send-keys']:
-    assert args[4:]==[a['name'],'ctrl+d']
+        assert args[0]==a['address']
+        out=dict(reason='status',status='idle')
+elif op=='send':
+    assert args[:4]==[a['address'],'--if','idle','--']
+    (root/'sent').write_text(args[4])
+    out=dict(started=json.loads(os.getenv("STARTED","true")))
+elif op=='read':
+    assert args[0]==a['address']
+    if args[1:]==['--lines','0']:
+        text=a.get('visible',(root/'marker').read_text())
+    else:
+        assert args[1:]==['--lines','200']
+        text=a.get("text","task report")
+    complete=a.get("complete", True)
+    out=dict(text=text,complete=complete,how="stitched" if complete else "screen")
+elif op=='keys':
+    assert args==[a['address'],'ctrl+d']
     p.unlink()
     out={}
-elif op==['pane','close']: out={}
+elif op=='rm':
+    assert not a
+    out=dict(removed=args[0])
 else: raise ValueError(args)
-print(json.dumps(dict(result=out)))
+print(json.dumps(out))
 """,
         )
         self.env["GUARD_HASH"] = sha((TOOLS / "worker-guard.js").read_bytes())
@@ -70,9 +74,6 @@ print(json.dumps(dict(result=out)))
             task="case1",
             vm="vm1",
             workspace=self.env["TEST_WORKSPACE"],
-            workspace_id="w1",
-            helper=str(self.worker),
-            helper_sha256=sha(self.worker.read_bytes()),
             agent="one",
             phase="baseline",
             poteto="/opt/poteto-mode",
@@ -91,30 +92,34 @@ print(json.dumps(dict(result=out)))
     def worker_call(self, action, ok=True, **overrides):
         return self.cli("leader", "worker", self.run, action, data=dict(self.request, **overrides), ok=ok)
 
+    def test_dispatch_requires_connected_remote_and_capacity(self):
+        self.worker_call("start", vm="local", ok=False)
+        self.env["VM_STATE"] = "disconnected"
+        self.worker_call("start", ok=False)
+        self.env.update(VM_STATE="connected", BUSY="4")
+        self.worker_call("start", ok=False)
+        self.assertFalse((self.root / "active").exists())
+        self.env["BUSY"] = "3"
+        self.assertEqual(self.worker_call("start")["terminal"], "vm1/t1")
+
     def test_guard_mismatch_withholds_prompt(self):
         self.env["GUARD_HASH"] = "0" * 64
         self.worker_call("start", ok=False)
         self.assertFalse((self.root / "sent").exists())
 
     def test_observe_managed_vm_resources(self):
-        self.fake(
-            "ssh",
-            """
-import subprocess
-assert args[:4] == ["-o", "BatchMode=yes", "--", "user@vm"]
-sys.exit(subprocess.call(["sh", "-c", args[4]]))
-""",
-        )
         folder = self.root / "remote tools"
-        target = dict(vm="user@vm", directory=str(folder))
+        target = dict(vm="vm1", directory=str(folder))
         self.cli("operations", "deploy", data=target)
         deploy = self.root / "deploy.json"
-        deploy.write_text(json.dumps(target))
         task = self.root / "tasks/case1"
         self.cli("vm", "scratch-manager", "create", self.root, "case1")
         self.worker_call("start", directory=str(task))
         (task / "evidence/report.md").write_text("evidence")
         args = ("leader", "observe", self.run, "--deploy", deploy)
+        deploy.write_text(json.dumps(dict(target, vm="vm2")))
+        self.cli(*args, ok=False)
+        deploy.write_text(json.dumps(target))
         facts = self.cli(*args)["tasks"]["case1"]
         self.assertEqual(facts["latest_evidence"], ["report.md"])
         self.assertGreater(facts["free_bytes"], 0)
@@ -137,7 +142,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         active.write_text(json.dumps(dict(json.loads(saved), text="new evidence")))
         self.assertIn("case1", self.cli("leader", "observe", run, "--changes-only")["tasks"])
         self.cli("leader", "close-task", run, "case1", ok=False)
-        active.write_text(saved.replace("p1", "p2"))
+        active.write_text(saved.replace("vm1/t1", "vm1/t2"))
         self.cli("leader", "observe", run, ok=False)
         self.cli("leader", "close-task", run, "case1", ok=False)
         active.write_text(saved)
@@ -148,223 +153,39 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.cli("leader", "record-release", run, "case1", data=receipt)
         self.assertEqual(self.cli("leader", "finish", run)["outstanding"], [])
 
-    def test_close_accepts_only_disappearing_terminal_scrollbar(self):
+    def test_unconfirmed_turn_keeps_intent_and_never_resends(self):
+        self.env["STARTED"] = "false"
+        self.worker_call("start", ok=False)
+        self.assertTrue((self.root / "sent").exists())
+        self.assertIn("case1-intent", self.cli("leader", "progress", self.run)["pending_writes"])
+        self.worker_call("start", ok=False)
+
+    def test_partial_screen_is_visible_but_cannot_authorize_close(self):
         self.worker_call("start")
         active = self.root / "active"
-        agent = json.loads(active.read_text())
-        lines = ["result " + str(n) for n in range(30)]
-        lines[1] = "\u7ed3\u679c \uff11"
-        footer = ["", "─" * 119, "", "─" * 119, "workspace", "usage"]
-        decorated = [line.ljust(118) + bar for line, bar in zip(lines, "│" * 28 + "┃┃")]
-        decorated[1] = lines[1] + " " * (118 - 7) + "│"
-
-        def show(rows, history="history", visible=None):
-            text = "\n".join([history.ljust(118) + "│"] + rows)
-            viewport = "\n".join(rows if visible is None else visible)
-            active.write_text(json.dumps(dict(agent, text=text, visible=viewport)))
-
-        show(decorated + footer)
+        initial = active.read_text()
+        close = ("leader", "close-task", self.run, "case1")
         self.worker_call("status")
-        args = ("leader", "close-task", self.run, "case1")
-        for changed in (
-            ["different"] + lines[1:] + footer,
-            [lines[0], "\u7ed3\u679c \uff12"] + lines[2:] + footer,
-            lines + footer[:-1] + ["new usage"],
-            decorated[:-1] + lines[-1:] + footer,
-            decorated[:-4] + lines[-4:] + footer,
-            lines + [""] + footer,
-        ):
-            show(changed)
-            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
-            self.assertTrue(active.exists())
-        show(lines + footer, history="changed")
-        self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
-        show(lines + footer, visible=["changed"] + lines[1:] + footer)
-        self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
-        show(lines + footer)
-        self.assertEqual(self.cli(*args)["status"], "exited")
+        active.write_text(json.dumps(dict(json.loads(initial), complete=False)))
+        info = self.cli("leader", "observe", self.run, "--changes-only")["tasks"]["case1"]
+        self.assertFalse(info["complete"])
+        self.assertEqual(info["how"], "screen")
+        self.cli(*close, ok=False)
+        self.assertFalse(self.worker_call("status")["complete"])
+        active.write_text(initial)
+        self.cli(*close, ok=False)
+        self.assertTrue(self.worker_call("status")["complete"])
+        self.assertEqual(self.cli(*close)["status"], "exited")
 
-    def test_close_accepts_reappearing_scrollbar_in_raw_viewport(self):
-        active = self.root / "active"
-        footer = ["", "─" * 90, "", "─" * 90, "~/work (main)", "usage"]
-        body = ["result " + str(n) for n in range(10)]
-        decorated = [line.ljust(89) + bar for line, bar in zip(body, "│" * 8 + "┃┃")]
-
-        def show(agent, text, visible):
-            active.write_text(
-                json.dumps(dict(agent, text=text, visible=visible, text_raw=True, visible_raw=True))
-            )
-
-        for key, name, history, newline in (
-            ("case1", "one", [], ""),
-            ("case2", "two", ["history " + str(n) for n in range(184)], "\n"),
-        ):
-            options = (
-                {}
-                if key == "case1"
-                else dict(task=key, agent=name, directory="/vm/tasks/" + key, leases=["build:" + key])
-            )
-            self.worker_call("start", **options)
-            agent = json.loads(active.read_text())
-            reviewed = "\n".join(history + decorated + footer) + newline
-            live = "\n".join(history + body + footer) + newline
-            viewport = "\n".join(decorated + footer) + "\n"
-            show(agent, reviewed, viewport)
-            self.worker_call("status", **options)
-            args = ("leader", "close-task", self.run, key)
-            if key == "case1":
-                changed_footer = live.replace("usage", "usage 2")
-                changed_body = live.replace("result 5", "result X")
-                mixed = "\n".join(decorated[:5] + body[5:] + footer) + "\n"
-                for text, visible in (
-                    (changed_body, viewport),
-                    (changed_footer, viewport),
-                    (live, mixed),
-                    (live, reviewed.replace("result 5", "result X") + "\n"),
-                    (live + "\n\n", viewport),
-                    (live, live.replace("result 4", "result X")),
-                    (live, viewport.split("\n", 1)[1]),
-                ):
-                    show(agent, text, visible)
-                    self.assertEqual(self.cli(*args, ok=False)["status"], "review_required")
-                    self.assertTrue(active.exists())
-            show(agent, live, viewport)
-            self.assertEqual(self.cli(*args)["status"], "exited")
-
-    def scrollback_fixture(self):
-        width = 119
-        footer = ["", "─" * width, "", "─" * width, "workspace", "usage"]
-        scroll = [
-            ("history " + str(n)).ljust(width - 1) + ("┃" if (n // 4) % 2 == 0 else "│")
-            for n in range(160)
-        ]
-        return scroll, ["result " + str(n) for n in range(34)] + footer
-
-    @staticmethod
-    def swap_thumb(rows, indices=range(44)):
-        return [
-            row[:-1] + ("│" if row[-1] == "┃" else "┃") if n in indices else row
-            for n, row in enumerate(rows)
-        ]
-
-    def show_transcript(self, text, visible):
-        active = self.root / "active"
-        agent = json.loads(active.read_text())
-        active.write_text(
-            json.dumps(
-                dict(
-                    agent,
-                    text="\n".join(text) + "\n",
-                    visible="\n".join(visible) + "\n",
-                    text_raw=True,
-                    visible_raw=True,
-                )
-            )
-        )
-
-    def test_close_accepts_scrollback_thumb_redraw_only(self):
+    def test_terminal_padding_does_not_hide_evidence_or_change_the_archive(self):
         self.worker_call("start")
-        scroll, viewport = self.scrollback_fixture()
-        swapped = self.swap_thumb(scroll)
-        self.show_transcript(scroll + viewport, viewport)
-        self.worker_call("status")
-        args = ("leader", "close-task", self.run, "case1")
-        history = list(swapped)
-        history[10] = history[10].replace("history", "changed")
-        for label, text, visible in (
-            ("history", history + viewport, viewport),
-            ("body", swapped + ["changed"] + viewport[1:], viewport),
-            ("view", swapped + viewport, ["changed"] + viewport[1:]),
-            ("footer", swapped + viewport[:-1] + ["usage 2"], viewport[:-1] + ["usage 2"]),
-            ("bar", swapped[:5] + [swapped[5][:-1] + " "] + swapped[6:] + viewport, viewport),
-            ("width", swapped[:7] + [swapped[7][:-1]] + swapped[8:] + viewport, viewport),
-            ("truncated", swapped + viewport, viewport[-6:]),
-            ("empty", swapped + viewport, [""]),
-        ):
-            self.show_transcript(text, visible)
-            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
-            self.assertTrue((self.root / "active").exists(), label)
-        width = len(viewport[-5])
-        decorated = [
-            line.ljust(width - 1) + bar
-            for line, bar in zip(viewport[:-6], "│" * 28 + "┃" * 6)
-        ]
-        altered = list(decorated)
-        altered[3] = altered[3].replace("result 3", "result X")
-        partial = list(decorated)
-        partial[5] = partial[5][:-1] + " "
-        for label, shown in (
-            ("decorated-body", altered + viewport[-6:]),
-            ("decorated-partial", partial + viewport[-6:]),
-            ("decorated-footer", decorated + viewport[-6:-1] + ["usage 2"]),
-        ):
-            self.show_transcript(swapped + viewport, shown)
-            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
-            self.assertTrue((self.root / "active").exists(), label)
-        self.show_transcript(swapped + viewport, decorated + viewport[-6:])
-        self.assertEqual(self.cli(*args)["status"], "exited")
-
-    def test_close_rejects_invalid_scrollback_track_structures(self):
-        self.worker_call("start")
-        scroll, viewport = self.scrollback_fixture()
-        incomplete = scroll[:100] + [scroll[100][:-1] + " "] + scroll[101:]
-        narrow = scroll[:100] + [scroll[100][:-1]] + scroll[101:]
-        border = [row[:-1] + "│" for row in scroll]
-        footer = ["", "─" * 90, "", "─" * 90, "workspace", "usage"]
-        bad_footer = ["result " + str(n) for n in range(34)] + footer
-        args = ("leader", "close-task", self.run, "case1")
-        for label, before, view in (
-            ("incomplete", incomplete, viewport),
-            ("width", narrow, viewport),
-            ("footer-width", scroll, bad_footer),
-            ("single-bar", border, viewport),
-        ):
-            self.show_transcript(before + view, view)
-            self.worker_call("status")
-            self.show_transcript(self.swap_thumb(before) + view, view)
-            self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
-            self.assertTrue((self.root / "active").exists(), label)
-
-    def test_close_accepts_combined_scrollback_thumb_and_viewport_scrollbar(self):
-        width = 119
-        footer = ["", "─" * width, "", "─" * width, "workspace", "usage"]
-        body = ["result " + str(n) for n in range(34)]
-        decorated = [line.ljust(width - 1) + bar for line, bar in zip(body, "│" * 28 + "┃" * 6)]
-        scroll, _ = self.scrollback_fixture()
-        swapped = self.swap_thumb(scroll, set(range(44)) | {100, 120, 140, 159})
-        for key, name, visible in (
-            ("case1", "one", decorated + footer),
-            ("case2", "two", body + footer),
-        ):
-            options = (
-                {}
-                if key == "case1"
-                else dict(task=key, agent=name, directory="/vm/tasks/" + key, leases=["build:" + key])
-            )
-            self.worker_call("start", **options)
-            self.show_transcript(scroll + decorated + footer, decorated + footer)
-            self.worker_call("status", **options)
-            args = ("leader", "close-task", self.run, key)
-            if key == "case1":
-                for label, text, shown in (
-                    (
-                        "history",
-                        swapped[:20]
-                        + [swapped[20].replace("history", "changed")]
-                        + swapped[21:]
-                        + body
-                        + footer,
-                        visible,
-                    ),
-                    ("body", swapped + ["changed"] + body[1:] + footer, ["changed"] + body[1:] + footer),
-                    ("footer", swapped + body + footer[:-1] + ["usage 2"], body + footer[:-1] + ["usage 2"]),
-                    ("view", swapped + body + footer, ["changed"] + body[1:] + footer),
-                ):
-                    self.show_transcript(text, shown)
-                    self.assertEqual(self.cli(*args, ok=False)["status"], "review_required", label)
-                    self.assertTrue((self.root / "active").exists(), label)
-            self.show_transcript(swapped + body + footer, visible)
-            self.assertEqual(self.cli(*args)["status"], "exited")
+        active = self.root / "active"
+        text = "case passed\n" + ("─" * 310 + "\n\n") * 2 + "usage"
+        active.write_text(json.dumps(dict(json.loads(active.read_text()), text=text)))
+        info = self.cli("leader", "observe", self.run)["tasks"]["case1"]
+        self.assertEqual(info["tail"], "case passed\nusage")
+        saved = self.worker_call("status")
+        self.assertEqual((self.run / saved["transcript"]).read_text(), text)
 
     def test_status_records_every_read_and_reuses_unchanged_archive(self):
         self.worker_call("start")
@@ -402,7 +223,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.worker_call("start")
         self.worker_call("status")
         args = ("leader", "close-task", self.run, "case1", "--services-empty")
-        self.record("reader", "task", phase="baseline", vm="vm2", agent="reader", pane="reader")
+        self.record("reader", "task", phase="baseline", vm="vm2", agent="reader", terminal="reader")
         before = (self.run / "run.json").read_bytes()
         for consumer in ("missing", "reader", "case1"):
             self.cli(*args, "--consumer", consumer, ok=False)
@@ -410,7 +231,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
             self.assertEqual((self.run / "run.json").read_bytes(), before)
         self.record("reader-exited", "resource", task="reader", status="exited")
         self.record(
-            "dependent", "task", phase="baseline", vm="vm2", agent="other", pane="other", uses=["case1"]
+            "dependent", "task", phase="baseline", vm="vm2", agent="other", terminal="other", uses=["case1"]
         )
         self.cli(*args, ok=False)
         self.assertTrue((self.root / "active").exists())
@@ -598,8 +419,16 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
             timing_sensitive=True, confirmed_diagnosis="idea",
         ))
 
+    def test_idle_after_ctrl_d_does_not_confirm_exit(self):
+        self.worker_call("start")
+        self.worker_call("status")
+        self.env["EXIT_REASON"] = "status"
+        self.cli("leader", "close-task", self.run, "case1", "--services-empty", ok=False)
+        facts = self.cli("leader", "progress", self.run)
+        self.assertIn("case1-stop", facts["pending_writes"])
+        self.assertEqual(facts["tasks"]["case1"]["status"], "running")
+
     def test_confirm_exit_before_release_and_never_resend(self):
-        self.worker_call("start", helper_sha256="a" * 64, ok=False)
         self.worker_call("start")
         self.worker_call("start", ok=False)
         self.worker_call("start", task="other", agent="other", directory="/vm/tasks/other", ok=False)
@@ -613,7 +442,7 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.assertEqual(facts["tasks"]["case1"]["observation"]["agent_status"], "idle")
         p = self.root / "active"
         original = json.loads(p.read_text())
-        for change in [dict(agent_status="running"), dict(pane_id="alien")]:
+        for change in [dict(status="working"), dict(address="vm1/t9"), dict(agent="sh"), dict(cwd="/other")]:
             p.write_text(json.dumps(dict(original, **change)))
             self.cli(*close, ok=False)
             self.assertTrue(p.exists())
@@ -650,14 +479,14 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
     def test_isolated_investigation_can_overlap_a_writer_in_either_order(self):
         self.candidate()
         self.checklist(timing_sensitive=False)
-        self.record("reader", "task", phase="investigate", agent="reader", vm="vm2", pane="p",
+        self.record("reader", "task", phase="investigate", agent="reader", vm="vm2", terminal="p",
                     leases=["fixture"])
         writer_id = dict(checkout="/vm/checkout", device=1, inode=32)
         writer = dict(phase="implement", item="tap", mode="state-machine", paths=["source"],
                       checkout_identity=writer_id)
         self.worker_call("start", **writer, leases=["fixture"], ok=False)
         self.worker_call("start", **writer)
-        peer = dict(kind="task", cycle="02", phase="investigate", agent="peer", pane="p2")
+        peer = dict(kind="task", cycle="02", phase="investigate", agent="peer", terminal="p2")
         for conflict in (dict(vm="vm3", leases=["build:x"]), dict(vm="vm1", repo="/vm/checkout"),
                          dict(vm="vm1", repo="/vm/checkout/sub"), dict(vm="vm1", repo="/vm")):
             self.cli("leader", "run-manifest", "record", self.run, "peer", data=dict(peer, **conflict), ok=False)
@@ -688,17 +517,17 @@ sys.exit(subprocess.call(["sh", "-c", args[4]]))
         self.assertNotIn("case1-intent", self.cli("leader", "run-manifest", "show", self.run)["events"])
         self.candidate()
         self.checklist(timing_sensitive=False)
-        self.record("writer", "task", phase="implement", item="tap", agent="a", vm="vm1", pane="p", paths=["src"])
-        self.record("reader", "task", phase="verify", agent="b", vm="vm2", pane="v", ok=False)
+        self.record("writer", "task", phase="implement", item="tap", agent="a", vm="vm1", terminal="p", paths=["src"])
+        self.record("reader", "task", phase="verify", agent="b", vm="vm2", terminal="v", ok=False)
 
     def test_lease_block_and_reconcile(self):
         self.candidate()
         self.checklist(timing_sensitive=False)
-        self.record("t", "task", phase="implement", item="tap", agent="a", vm="vm1", pane="p", paths=["src"])
+        self.record("t", "task", phase="implement", item="tap", agent="a", vm="vm1", terminal="p", paths=["src"])
         self.record(
-            "other", "task", phase="implement", item="tap", agent="b", vm="vm1", pane="q", paths=["src/x"], ok=False
+            "other", "task", phase="implement", item="tap", agent="b", vm="vm1", terminal="q", paths=["src/x"], ok=False
         )
-        self.record("another", "task", phase="implement", item="tap", agent="b", vm="vm1", pane="q", paths=["src2"])
+        self.record("another", "task", phase="implement", item="tap", agent="b", vm="vm1", terminal="q", paths=["src2"])
         facts = self.cli("leader", "reconcile", self.run, data={"workers": [], "head": BASE}, ok=False)
         self.assertIn("head", facts["differences"])
 
@@ -770,7 +599,7 @@ class Recovery(Sandbox):
         self.assertEqual(error["differences"], ["upstream"])
 
     def test_worker_lifecycle_and_ownership_have_timed_endpoints(self):
-        self.record("job", "task", phase="baseline", vm="vm1", agent="a", pane="p")
+        self.record("job", "task", phase="baseline", vm="vm1", agent="a", terminal="p")
         facts = self.cli("leader", "progress", self.run)
         self.assertEqual(facts["outstanding"], ["job"])
         self.assertIsNone(facts["task_seconds"]["job"])

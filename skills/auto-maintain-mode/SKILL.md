@@ -1,6 +1,6 @@
 ---
 name: auto-maintain-mode
-description: Lead time-boxed maintenance on Herdr VMs. Choose useful work, verify it through the affected interface and publish authorized changes as stacked GitHub PRs.
+description: Lead time-boxed maintenance on VMs connected through herdr-core (hc). Choose useful work, verify it through the affected interface and publish authorized changes as stacked GitHub PRs.
 ---
 
 # Auto-maintain
@@ -17,10 +17,10 @@ Set the deadline with `operations.py clock`. Announce the target, deadline, work
 
 ## Worker skills
 
-Use `$herdr-leader-mode` and fresh pi workers on verified Herdr VMs. Report missing prerequisites instead of substituting local workers.
+Read `hc --skill`. Verify the VM identity and connection with `hc machine ls`. Use its name for deployment and fresh pi workers. Report missing prerequisites instead of substituting local workers.
 
 1. Resolve `git ls-remote https://github.com/RCmerci/auto-maintain.git HEAD` once per run. Save the full SHA as `skills_sha`.
-2. Deploy [VM helpers](references/run-tools.md#vm-tasks) under a private run directory outside the checkout. On each VM, pass [prepare-worker-skills.sh](scripts/prepare-worker-skills.sh) on stdin to `sh -s -- "$vm_run_dir" "$skills_sha"`. Start pi in the returned workspace. Repeat the check before reuse.
+2. Deploy [VM helpers](references/run-tools.md#vm-tasks) under a private run directory outside the checkout. Pass [prepare-worker-skills.sh](scripts/prepare-worker-skills.sh) on stdin to `hc exec --on "$vm" -i -- sh -s -- "$vm_run_dir" "$skills_sha"`. Use the returned workspace in each worker assignment. Repeat the check before reuse.
 3. Choose [roles and permissions](references/worker-protocol.md) for the work. Review each executable recipe and digest. Use the [generated brief](references/execution.md#worker-lifecycle) with both kickoff lines and the matching guard. Keep untrusted reports out of commands. Use the isolated runner for synthetic Logseq graphs and servers.
 
 Isolate independent work and serialize conflicting writes. Bound tasks and waits by the nearest deadline. Verify ownership before stopping workers or releasing resources.

@@ -48,7 +48,7 @@ def main():
         if name == "record":
             action.add_argument("key")
             action.add_argument("--prose-repo", help="Absolute path to the frozen Git checkout")
-            action.add_argument("--prose-vm", help="Verified SSH destination for the checkout")
+            action.add_argument("--prose-vm", help="Verified hc machine for the checkout")
     commands.add_parser("plan", help="Show eligible work, observations and coverage").add_argument("run", type=Path)
     stack = commands.add_parser("check-stack")
     stack.add_argument("run", type=Path)
@@ -79,7 +79,7 @@ def main():
         if command == "observe":
             sub.add_argument("--task")
             sub.add_argument("--changes-only", action="store_true", help="Compare with archived status")
-            sub.add_argument("--deploy", type=Path, help="SSH deployment request for one VM")
+            sub.add_argument("--deploy", type=Path, help="hc deployment request for one VM")
         if command == "metrics":
             sub.add_argument("--rollout", type=Path, help="Private leader JSONL for this run")
         if command in ("close-task", "record-release"):

@@ -30,6 +30,11 @@ def label(name):
     return name
 
 
+def remote_machine(vm):
+    require(label(vm).lower() not in ("local", "localhost"), "Use a remote hc machine")
+    return vm
+
+
 def state_home():
     configured = Path(os.environ.get("XDG_STATE_HOME", ""))
     return configured if configured.is_absolute() else Path.home() / ".local/state"

@@ -52,8 +52,8 @@ class LeaderTest(unittest.TestCase):
 
     def test_recovery_is_idempotent_and_cannot_replace_context(self):
         for _ in range(2):
-            self.record("start", "task", pane="p1", phase="investigate")
-        self.record("start", "task", pane="p2", success=False)
+            self.record("start", "task", terminal="p1", phase="investigate")
+        self.record("start", "task", terminal="p2", success=False)
         self.call("run-manifest", "init", self.run, data=self.context, success=False)
         state = json.loads(self.call("run-manifest", "show", self.run))
         self.assertEqual(state["context"], self.context)

@@ -323,7 +323,7 @@ class RecordingInspection(PublicationFixture):
 
 class Publication(PublicationFixture):
     def test_exited_reader_cleanup_remains_outstanding_after_publication(self):
-        self.record("scan", "task", phase="investigate", agent="scan", vm="vm2", pane="p2")
+        self.record("scan", "task", phase="investigate", agent="scan", vm="vm2", terminal="p2")
         self.permit("commit", message="a", ok=False)
         self.record("scan-exit", "resource", task="scan", status="exited")
         self.perform(self.permit("commit", message="a"))
